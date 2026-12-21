@@ -107,6 +107,34 @@ describe("rendering a project", () => {
     }
   });
 
+  for (const preset of ["instrument", "stealth", "steel", "ember", "standard", "ether", "neon", "blueprint"]) {
+    test("generates a local plugin with the " + preset + " preset", () => {
+      try {
+        const flags = preset === "ether" ? ["--posthog"] : [];
+        const target = scaffold("--theme", preset, "--local-sdk", ...flags);
+        const main = readFileSync(path.join(target, "ui/src/main.tsx"), "utf8");
+        expect(main).toContain("import { " + preset + ' as preset } from "@vsreact/core/themes"');
+        expect(main).toContain("configureTheme({ preset })");
+        const core = JSON.parse(readFileSync(path.join(target, "ui/vendor/core/package.json"), "utf8"));
+        expect(core.devDependencies).toBeUndefined();
+        expect(core.exports["./themes"].bun).toBe("./src/themes.ts");
+        expect(main.includes("useEditorSession")).toBe(flags.length > 0);
+        expect(readFileSync(path.join(target, "CMakeLists.txt"), "utf8")).toContain("FETCHCONTENT_SOURCE_DIR_VSREACT");
+        expect(JSON.parse(readFileSync(path.join(target, "ui/package.json"), "utf8")).dependencies["@vsreact/core"]).toStartWith("file:");
+      } finally {
+        cleanup();
+      }
+    });
+  }
+
+  test("rejects unsupported themes", () => {
+    try {
+      expect(() => scaffold("--theme", "missing")).toThrow();
+    } finally {
+      cleanup();
+    }
+  });
+
   test("the bundle id survives a company name with spaces", () => {
     try {
       const target = scaffold("--company", "My Company", "--name", "Big Knob");

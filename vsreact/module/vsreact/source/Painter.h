@@ -37,7 +37,7 @@ private:
     static void paintNode (juce::Graphics& g, const Node& node, bool skipOwnBlur = false);
     static void paintBlurred (juce::Graphics& g, const Node& node, int radius);
     static void paintText (juce::Graphics& g, const Node& node, const Style& style);
-    static void paintImage (juce::Graphics& g, const Node& node);
+    static void paintImage (juce::Graphics& g, const Node& node, const Style& style);
     static void paintSvg (juce::Graphics& g, const Node& node);
     static void paintCanvas (juce::Graphics& g, const Node& node);
 };

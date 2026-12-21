@@ -25,10 +25,14 @@ cd my-plugin/ui && bun install && bun run build
 cd .. && cmake -S . -B build -DJUCE_SOURCE_DIR=path/to/JUCE   # omit to auto-fetch JUCE
 cmake --build build --target MyPlugin_Standalone --config Release`}</Code>
       <p>
-        Add <code>--posthog</code> for analytics wiring, <code>--yes</code> to skip the
-        prompts. Prefer reading a finished project instead? The tour below walks{' '}
-        <code>vsreact/examples/gain</code> — a working gain/pan VST3 whose whole themed
-        panel (amber scale knobs, boxed readout, power glyph) is ~120 lines of TSX.
+        Add <code>--theme steel</code> to pick a finish, <code>--posthog</code> for
+        analytics wiring or <code>--yes</code> to skip the prompts. Browse the{' '}
+        <Link href="/components">eight native themes</Link> or try the{' '}
+        <a href="https://github.com/N9RecordsTechnologiesIL/VSReacT/tree/main/vsreact/examples/showcase">
+          Showcase VST3
+        </a>{' '}
+        to compare them in a host. The steps below build the bundled Gain example instead
+        of the generated project.
       </p>
 
       <h2 id="ui">1. Build the UI bundle</h2>
@@ -48,17 +52,19 @@ cmake --build build --target GainExample_Standalone --config Release`}</Code>
         <code>gain</code> and <code>pan</code> — bound to real{' '}
         <code>AudioProcessorValueTreeState</code> parameters with automation-safe gestures.
         Drag them, wheel them, automate them from the host: the UI and the DAW stay in sync
-        both ways. This is the complete UI source:
+        both ways. Here is a minimal gain and pan editor using the Steel preset.
       </p>
-      <Code title="ui/src/main.tsx">{`import { render, View, ParamKnob } from "@vsreact/core";
+      <Code title="ui/src/main.tsx">{`import { configureTheme, render, ThemePanel, ParamKnob } from "@vsreact/core";
+import { steel } from "@vsreact/core/themes";
+
+configureTheme({ preset: steel });
 
 function App() {
   return (
-    <View className="flex-1 items-center justify-center
-                     bg-zinc-950 gap-10 flex-row">
+    <ThemePanel className="items-center justify-center gap-10 flex-row">
       <ParamKnob paramId="gain" size={88} />
-      <ParamKnob paramId="pan" size={88} />
-    </View>
+      <ParamKnob paramId="pan" size={88} bipolar />
+    </ThemePanel>
   );
 }
 
@@ -79,7 +85,7 @@ render(<App />);`}</Code>
           <code>ParameterBridge</code> — see <Link href="/docs/parameters">Audio parameters</Link>.
         </li>
         <li>
-          The knob arc is a natively painted stroke driven by drag gestures — see{' '}
+          Hold Shift during a drag for fine adjustment. See{' '}
           <Link href="/docs/events">Events &amp; gestures</Link>.
         </li>
       </ul>

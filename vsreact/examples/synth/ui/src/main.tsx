@@ -1,3 +1,4 @@
+import { ether } from "@vsreact/core/themes";
 // The synth showcase: PianoKeyboard playing through native calls, the
 // four-corner ADSR editor, both wheels, a RingMeter riding native
 // events — and full PostHog analytics (sessions, parameter usage,
@@ -28,7 +29,7 @@ import {
   PostHogErrorBoundary,
 } from "@vsreact/posthog";
 
-configureTheme({
+configureTheme({ preset: ether,
   colors: {
     background: "#0A0812",
     panel: "#120F1E",
@@ -36,8 +37,8 @@ configureTheme({
     line: "#2A2444",
     accent: "#A07DFF",
     text: "#EFEAFF",
-    muted: "#8D85A8",
-    faint: "#5C5675",
+    muted: "#BEB6DC",
+    faint: "#ADA6C9",
   },
 });
 
@@ -60,49 +61,32 @@ function App() {
   useScreen("Synth");
 
   return (
-    <View className="w-full h-full bg-background items-center justify-center p-5">
-      <View className="rounded-2xl border border-line bg-panel px-7 py-5 gap-4 items-center">
-        <View className="flex-row items-center gap-2">
-          <View className="w-[8] h-[8] rounded-full bg-accent" />
-          <Text className="text-text text-[15] font-bold tracking-widest">VSREACT SYNTH</Text>
-        </View>
-
-        <View className="flex-row items-center gap-7">
-          <ParamADSREnvelope
-            attackId="attack"
-            decayId="decay"
-            sustainId="sustain"
-            releaseId="release"
-            width={230}
-            height={100}
-            label="ENVELOPE"
-          />
-          <View className="items-center gap-4">
-            <ParamHardwareKnob paramId="cutoff" size={74} />
-            <OutputMeter />
-          </View>
-        </View>
-
-        <View className="flex-row items-end gap-6">
-          <ParamPitchBend paramId="bend" height={104} label="PITCH" />
-          <ParamModWheel paramId="mod" height={104} label="MOD" />
-          <PianoKeyboard
-            startNote={48}
-            octaves={2}
-            whiteKeyWidth={22}
-            height={104}
-            onNoteOn={(note) => native.call("synth:noteOn", { note })}
-            onNoteOff={(note) => native.call("synth:noteOff", { note })}
-          />
-          {/* The landing-page demo knob — arc + pointer cap — so the site's
-              "same tree in your DAW" claim is literally true of this panel. */}
-          <ParamKnob paramId="level" size={56} variant="instrument" />
-        </View>
-
-        <Text className="text-faint text-[9] tracking-widest">
-          PLAY THE KEYS · DRAG THE ENVELOPE · EVERY TWEAK REACHES POSTHOG
-        </Text>
+    <View className="w-full h-full bg-background p-4 gap-3">
+      <View className="flex-row items-center justify-between h-[30]">
+        <Text className="text-text text-[21] font-bold tracking-wide">VSReacT Synth</Text>
+        <Text className="text-muted text-[11] tracking-widest font-bold">8 VOICES  /  SINE</Text>
       </View>
+      <View className="flex-row bg-panel border border-line rounded-xl px-4 h-[156] items-center justify-between">
+        <ParamADSREnvelope
+          attackId="attack" decayId="decay" sustainId="sustain" releaseId="release"
+          width={260} height={102} label="AMPLITUDE ENVELOPE"
+        />
+        <ParamHardwareKnob paramId="cutoff" size={82} tickColor="#675F81" />
+        <OutputMeter />
+      </View>
+      <View className="flex-1 flex-row items-center justify-between bg-panel border border-line rounded-xl px-3">
+        <ParamPitchBend paramId="bend" height={102} label="PITCH" trackColor="#090812" thumbColor="#463D61" />
+        <ParamModWheel paramId="mod" height={102} label="MOD" trackColor="#090812" thumbColor="#463D61" />
+        <PianoKeyboard
+          startNote={48} octaves={2} whiteKeyWidth={20} height={122}
+          onNoteOn={(note) => native.call("synth:noteOn", { note })}
+          onNoteOff={(note) => native.call("synth:noteOff", { note })}
+        />
+        <ParamKnob paramId="level" size={66} trackColor="#413856" />
+      </View>
+      <Text className="text-muted text-[13] text-center">
+        Drag across the keys to play, or focus the keyboard and use arrows + Space.
+      </Text>
     </View>
   );
 }

@@ -20,7 +20,12 @@ function emit(): void {
 }
 
 function setEntry(key: number, node: ReactNode): void {
-  entries = [...entries.filter((e) => e.key !== key), { key, node }];
+  // An update to the dialog behind a menu must not bring it to the front.
+  const slot = entries.findIndex((entry) => entry.key === key);
+  if (slot >= 0 && entries[slot].node === node) return;
+  const updated = entries.slice();
+  updated[slot < 0 ? updated.length : slot] = { key, node };
+  entries = updated;
   emit();
 }
 
@@ -50,15 +55,14 @@ export function useOverlay(): {
   };
 }
 
+function subscribe(onStoreChange: () => void) {
+  subscribers.add(onStoreChange);
+  return () => subscribers.delete(onStoreChange);
+}
+
 /** Mounted automatically by render() as the last sibling of your app. */
 export function OverlayLayer() {
-  const list = useSyncExternalStore(
-    (onStoreChange) => {
-      subscribers.add(onStoreChange);
-      return () => subscribers.delete(onStoreChange);
-    },
-    () => entries,
-  );
+  const list = useSyncExternalStore(subscribe, () => entries);
 
   return (
     <>

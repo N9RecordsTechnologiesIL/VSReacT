@@ -109,34 +109,58 @@ export function useParameterList(): ParameterInfo[] {
   return list;
 }
 
+function readParameter(id: string): ParameterState & { boundId: string } {
+  const initial = native.call("param:get", { id });
+  return initial && Number.isFinite(initial.value)
+    ? {
+        boundId: id,
+        value: initial.value,
+        text: String(initial.text ?? ""),
+        name: String(initial.name ?? id),
+        label: String(initial.label ?? ""),
+        defaultValue: Number(initial.defaultValue ?? 0),
+        ...rangeFrom(initial),
+      }
+    : { boundId: id, value: 0, text: "", name: id, label: "", defaultValue: 0, ...IDENTITY_RANGE };
+}
+
+// Route each host event to its subscribers in O(1 + matching controls).
+// Large editors used to call every parameter hook on every automation event.
+const watchers = new Map<string, Set<(event: any) => void>>();
+let unsubscribe: (() => void) | undefined;
+
+function subscribe(id: string, listener: (event: any) => void) {
+  let handlers = watchers.get(id);
+  if (!handlers) watchers.set(id, handlers = new Set());
+  handlers.add(listener);
+  unsubscribe ??= native.on("param", event => watchers.get(event?.id)?.forEach(fn => fn(event)));
+  return () => {
+    handlers.delete(listener);
+    if (!handlers.size) watchers.delete(id);
+    if (!watchers.size) {
+      unsubscribe?.();
+      unsubscribe = undefined;
+    }
+  };
+}
+
 export function useParameter(id: string): ParameterHandle {
-  const [state, setState] = useState<ParameterState>(() => {
-    const initial = native.call("param:get", { id });
-    return initial && typeof initial.value === "number"
-      ? {
-          value: initial.value,
-          text: String(initial.text ?? ""),
-          name: String(initial.name ?? id),
-          label: String(initial.label ?? ""),
-          defaultValue: Number(initial.defaultValue ?? 0),
-          ...rangeFrom(initial),
-        }
-      : { value: 0, text: "", name: id, label: "", defaultValue: 0, ...IDENTITY_RANGE };
-  });
+  const [{ boundId, ...state }, setState] = useState(() => readParameter(id));
+  // A control reused on another page must get that parameter's units, range
+  // and reset target before it commits, even if the host never moves it.
+  if (boundId !== id) setState(readParameter(id));
 
   useEffect(
     () =>
-      native.on("param", (p) => {
-        if (p?.id !== id) return;
+      subscribe(id, (p) => {
         // A malformed event must never poison good state: keep the previous
         // value on non-finite numbers and the previous text when absent.
         setState((s) => {
-          const value = Number(p.value);
-          return {
-            ...s,
-            value: Number.isFinite(value) ? value : s.value,
-            text: p.text == null ? s.text : String(p.text),
-          };
+          if (s.boundId !== id) return s;
+          const number = Number(p.value);
+          const value = Number.isFinite(number) ? number : s.value;
+          const text = p.text == null ? s.text : String(p.text);
+          return value === s.value && text === s.text ? s : { ...s, value, text };
         });
       }),
     [id],
@@ -147,7 +171,7 @@ export function useParameter(id: string): ParameterHandle {
       // NaN would round-trip into the APVTS as garbage — drop it here too.
       if (!Number.isFinite(normalized)) return;
       const value = Math.min(1, Math.max(0, normalized));
-      setState((s) => ({ ...s, value }));
+      setState((s) => s.boundId === id && s.value !== value ? { ...s, value } : s);
       native.call("param:set", { id, value });
     },
     [id],

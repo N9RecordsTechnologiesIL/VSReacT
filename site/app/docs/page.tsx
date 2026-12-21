@@ -23,7 +23,7 @@ export default function Page() {
         every DAW, on every OS. No webview.
       </p>
 
-      <Code title="the whole UI of examples/gain">{`import { render, View, ParamKnob } from "@vsreact/core";
+      <Code title="Minimal gain and pan editor">{`import { render, View, ParamKnob } from "@vsreact/core";
 
 function App() {
   return (

@@ -9,7 +9,7 @@ const result = await Bun.build({
   entrypoints: [entry],
   target: "browser",
   format: "iife",
-  minify: false,
+  minify: true,
   define: {
     "process.env.NODE_ENV": '"production"',
   },

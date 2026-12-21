@@ -25,19 +25,29 @@
 
 ---
 
+Create a plugin with a [native theme](https://vsreact.n9records.com/components)
+or try all 32 control families in the [Showcase VST3](vsreact/examples/showcase/README.md).
+
+```sh
+npm create vsreact@latest my-plugin -- --theme steel
+```
+
 ```tsx
-import { render, View, ParamKnob } from "@vsreact/core";
+import { configureTheme, render, ThemePanel, ParamKnob } from "@vsreact/core";
+import { steel } from "@vsreact/core/themes";
+
+configureTheme({ preset: steel });
 
 function App() {
   return (
-    <View className="flex-1 items-center justify-center bg-zinc-950 gap-10 flex-row">
+    <ThemePanel className="items-center justify-center gap-10 flex-row">
       <ParamKnob paramId="gain" size={88} />
-      <ParamKnob paramId="pan" size={88} />
-    </View>
+      <ParamKnob paramId="pan" size={88} bipolar />
+    </ThemePanel>
   );
 }
 
-render(<App />);   // that's the whole plugin UI
+render(<App />);
 ```
 
 Your TSX runs in an embedded **QuickJS** engine inside the plugin. A custom
@@ -101,7 +111,7 @@ bun add @vsreact/core    # or: npm install @vsreact/core / yarn add @vsreact/cor
 include(FetchContent)
 FetchContent_Declare(vsreact
     GIT_REPOSITORY https://github.com/N9RecordsTechnologiesIL/VSReacT.git
-    GIT_TAG        v0.0.34   # keep in step with your @vsreact/core version
+    GIT_TAG        v0.0.35   # keep in step with your @vsreact/core version
     SOURCE_SUBDIR  vsreact)
 FetchContent_MakeAvailable(vsreact)
 
@@ -159,9 +169,9 @@ checkout nests inside this repository as `StashTrack/` (its own git repo).
   Yoga adapter, painter, hit-testing, TextInput host, ParameterBridge, RootView.
 - `vsreact/js/` — the `@vsreact/core` package: reconciler host config, primitives,
   tailwind resolver, `useParameter`, `Knob`/`Slider`, `useTween`, runtime shims.
-- `vsreact/examples/` — six example plugins, all built from the SDK's stock
-  components and themed to distinct hardware voices (the gallery's knob
-  variants live here in the wild). See `vsreact/examples/README.md`.
+- `vsreact/examples/` — example plugins built with the SDK's stock components,
+  including a [Magenta RealTime 3 accompaniment VST3](vsreact/examples/magenta-realtime-3/README.md).
+  See [the examples guide](vsreact/examples/README.md).
 - `vsreact/third_party/` — vendored quickjs-ng (v0.15.1) and Yoga (v2.0.1).
 - `vsreact/tests/` + `vsreact/js/*.test.*` — C++ (CTest) and TS (`bun test`) suites.
 - `site/` — the framework's website (Next.js).

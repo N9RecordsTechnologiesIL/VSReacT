@@ -33,12 +33,13 @@ export function knobTextPlacement(variant: KnobVariant): "inside" | "below" {
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 
 /** 270° arc from -135°, in a 0..100 viewBox — the gallery's arcPath twin. */
-function arcPath(value: number, r = 40): string {
-  const start = (-135 * Math.PI) / 180;
+function arcPath(value: number, r = 40, bipolar = false): string {
+  const start = bipolar ? 0 : (-135 * Math.PI) / 180;
   const end = ((-135 + 270 * clamp01(value)) * Math.PI) / 180;
-  const large = 270 * clamp01(value) > 180 ? 1 : 0;
+  const large = Math.abs(end - start) > Math.PI ? 1 : 0;
+  const sweep = end < start ? 0 : 1;
   const f = (n: number) => Number(n.toFixed(3));
-  return `M ${f(50 + r * Math.sin(start))} ${f(50 - r * Math.cos(start))} A ${r} ${r} 0 ${large} 1 ${f(50 + r * Math.sin(end))} ${f(50 - r * Math.cos(end))}`;
+  return `M ${f(50 + r * Math.sin(start))} ${f(50 - r * Math.cos(start))} A ${r} ${r} 0 ${large} ${sweep} ${f(50 + r * Math.sin(end))} ${f(50 - r * Math.cos(end))}`;
 }
 
 /** Tick ring line data for the printed-scale skins. */
@@ -56,6 +57,7 @@ function tickLines(count: number, inner: number, outer: number): string {
 
 export interface KnobFaceProps {
   variant: KnobVariant;
+  bipolar?: boolean;
   /** Normalized 0..1. */
   value: number;
   size: number;
@@ -79,7 +81,7 @@ function Pointer({ angle, children }: { angle: number; children?: import("react"
 
 // ── the faces ───────────────────────────────────────────────────────────
 
-function InstrumentFace({ value, size, trackColor, valueColor }: KnobFaceProps) {
+function InstrumentFace({ value, bipolar, size, trackColor, valueColor }: KnobFaceProps) {
   const angle = -135 + 270 * clamp01(value);
   const inset = size * 0.15;
 
@@ -87,7 +89,7 @@ function InstrumentFace({ value, size, trackColor, valueColor }: KnobFaceProps) 
     <>
       <Svg viewBox="0 0 100 100" className="absolute inset-0">
         <SvgPath d={arcPath(1)} stroke={trackColor} strokeWidth={8} strokeCap="round" fill="none" />
-        <SvgPath d={arcPath(value)} stroke={valueColor} strokeWidth={8} strokeCap="round" fill="none" />
+        <SvgPath d={arcPath(value, 40, bipolar)} stroke={valueColor} strokeWidth={8} strokeCap="round" fill="none" />
       </Svg>
       <View
         className="absolute rounded-full"
@@ -232,11 +234,11 @@ function SteelFace({ value, size, valueColor }: KnobFaceProps) {
   );
 }
 
-function GaugeFace({ value, trackColor, valueColor }: KnobFaceProps) {
+function GaugeFace({ value, bipolar, trackColor, valueColor }: KnobFaceProps) {
   return (
     <Svg viewBox="0 0 100 100" className="absolute inset-0">
       <SvgPath d={arcPath(1, 44)} stroke={trackColor} strokeWidth={4} strokeCap="round" fill="none" />
-      <SvgPath d={arcPath(value, 44)} stroke={valueColor} strokeWidth={10} strokeCap="butt" fill="none" />
+      <SvgPath d={arcPath(value, 44, bipolar)} stroke={valueColor} strokeWidth={10} strokeCap="butt" fill="none" />
     </Svg>
   );
 }
@@ -357,7 +359,7 @@ function ChickenheadFace({ value, size }: KnobFaceProps) {
   );
 }
 
-function NeonFace({ value, size, trackColor, valueColor }: KnobFaceProps) {
+function NeonFace({ value, bipolar, size, trackColor, valueColor }: KnobFaceProps) {
   const SEG = 20;
   const lit = clamp01(value);
   const r = size / 2 - 5;
@@ -369,7 +371,8 @@ function NeonFace({ value, size, trackColor, valueColor }: KnobFaceProps) {
       {Array.from({ length: SEG }, (_, i) => {
         const a = -135 + (270 * i) / (SEG - 1);
         const rad = (a * Math.PI) / 180;
-        const on = i / (SEG - 1) <= lit;
+        const position = i / (SEG - 1);
+        const on = bipolar ? position >= Math.min(lit, 0.5) && position <= Math.max(lit, 0.5) : position <= lit;
         return (
           <View
             key={i}
@@ -390,7 +393,7 @@ function NeonFace({ value, size, trackColor, valueColor }: KnobFaceProps) {
   );
 }
 
-function BlueprintFace({ value, size, valueColor }: KnobFaceProps) {
+function BlueprintFace({ value, bipolar, size, valueColor }: KnobFaceProps) {
   const angle = -135 + 270 * clamp01(value);
 
   return (
@@ -404,7 +407,7 @@ function BlueprintFace({ value, size, valueColor }: KnobFaceProps) {
           fill="none"
         />
         <SvgPath d="M 50 17 A 33 33 0 1 1 49.99 17" stroke="#EAF3FFD9" strokeWidth={1.4} fill="none" />
-        <SvgPath d={arcPath(value, 47)} stroke={valueColor} strokeWidth={2.5} fill="none" />
+        <SvgPath d={arcPath(value, 47, bipolar)} stroke={valueColor} strokeWidth={2.5} fill="none" />
       </Svg>
       <Pointer angle={angle}>
         <View style={{ marginTop: size * 0.18, width: 1.5, height: size * 0.32, backgroundColor: "#EAF3FF" }} />

@@ -17,6 +17,7 @@ public:
 
     void setTimer (int id, int ms);
     void clearTimer (int id);
+    void clear();
 
     /** Fires every due timer now. The message-loop timer calls this; unit
         tests call it directly instead of pumping a message loop. */
@@ -26,8 +27,11 @@ public:
 
 private:
     void timerCallback() override { checkNow(); }
+    void scheduleNext();
 
     std::map<int, double> deadlines;
+    double nextWake = -1.0;
+    bool dispatching = false;
 };
 
 } // namespace vsreact

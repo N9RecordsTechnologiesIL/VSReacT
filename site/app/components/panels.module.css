@@ -1,0 +1,172 @@
+/* Surface, ink, contrasting screen, signal and button materials. */
+.skin {
+  --radius: 9px;
+  --curve: 999px;
+  --engrave: #111a;
+  --unit: var(--font-jb), monospace;
+  --key: linear-gradient(#45464a, #2d2e30 80%, #252529);
+  --legend: #f6f4eb;
+  --rim: #111;
+  --field: color-mix(in srgb, var(--tx) 7%, transparent);
+  --line: color-mix(in srgb, var(--tx) 22%, transparent);
+  --muted: color-mix(in srgb, var(--tx) 47%, transparent);
+  --grid: color-mix(in srgb, var(--ink-display) 13%, transparent);
+  --trail: color-mix(in srgb, var(--signal) 18%, transparent);
+  --shade: color-mix(in srgb, var(--signal) 46%, transparent);
+  --light: color-mix(in srgb, var(--signal) 12%, transparent);
+  --glow: 0 0 9px var(--shade);
+  --spectrum: linear-gradient(90deg, var(--signal), var(--hot));
+  --screen-shadow: inset 0 0 0 1px var(--line);
+  --ink-display: var(--tx);
+  --paper: var(--screen);
+  --key-depth:
+    inset 0 1px 1px #fff6, inset 0 -2px 2px #0003, 0 2px 0 var(--rim), 0 3px 0 1px #0009, 1px 5px 8px #0006;
+  color: var(--tx);
+  font: 600 11px/1.25 var(--unit);
+  font-variant-numeric: tabular-nums;
+  -webkit-tap-highlight-color: transparent;
+}
+.skin[data-physical='true'] {
+  --ink-display: #f3f6f3;
+  --radius: 5px;
+  --curve: 5px;
+  --screen-shadow: inset 1px 3px 9px #000c, inset 0 0 0 1px #040505, 0 1px 0 #fffa, 0 0 0 2px #0007;
+  --paper: linear-gradient(155deg, #ffffff0e, transparent 50%), var(--screen);
+}
+.skin[data-skin='inst'] {
+  --tx: #fff9ea;
+  --sub: #d7d1c6;
+  --signal: #ffb43c;
+  --hot: #ff5b32;
+  --screen: #151510;
+  --accent: #ffc360;
+  --lit: #281903;
+  --key: linear-gradient(#f4ead8, #cec1ab 88%, #948a79);
+  --legend: #29231f;
+  --rim: #7c7569;
+  background: radial-gradient(ellipse at 25% -15%, #575550 0, #3a3935 54%, #2a2926 100%);
+}
+.skin[data-skin='metal'] {
+  --tx: #f6f9fd;
+  --sub: #bcc5d2;
+  --signal: #a5deff;
+  --hot: #fff;
+  --accent: #ace2ff;
+  --lit: #132938;
+  --screen: #090e13;
+  --key: linear-gradient(#494f57, #24282d);
+  --rim: #171a1f;
+  background: linear-gradient(155deg, #353941, #202328 59%, #111318);
+}
+.skin[data-skin='steel'] {
+  --tx: #232629;
+  --sub: #3d4249;
+  --accent: #bb3120;
+  --lit: white;
+  --signal: #ff6b49;
+  --hot: #ffbb71;
+  --screen: #191c1f;
+  --engrave: #ffffffaa;
+  --key: linear-gradient(#fdfdfc, #e3e4e5 35%, #b4b7ba 90%, #86888c);
+  --legend: #21272d;
+  --rim: #616569;
+  background:
+    repeating-linear-gradient(0deg, #fff2 0px, transparent 1px, #080f210a 2px, #fff1 3px, transparent 5px),
+    linear-gradient(116deg, #b5b7b9, #ecebe9 29%, #cbced0 61%, #adb2b5);
+}
+.skin[data-skin='carbon'] {
+  --tx: #ffebc5;
+  --sub: #e9cba1;
+  --accent: #ff854d;
+  --signal: #ff893d;
+  --hot: #ffdf8b;
+  --lit: #281003;
+  --screen: #1b0d06;
+  --key: linear-gradient(#573527, #301e19);
+  --rim: #1a0e09;
+  background: linear-gradient(135deg, #624332, #38251e 45%, #231915);
+}
+.skin[data-skin='std'] {
+  --tx: #142748;
+  --sub: #435878;
+  --accent: #2956da;
+  --signal: #285af2;
+  --hot: #6597ff;
+  --lit: #fff;
+  --field: #fff;
+  --screen: #ffffffdc;
+  --line: #cdd7e6;
+  --glow: none;
+  --curve: 11px;
+  --grid: #dfe6f3;
+  --screen-shadow: inset 0 0 0 1px #d9e1f0, 0 3px 10px #3c4f7910;
+  background: linear-gradient(152deg, #fdfdff, #e6edf8);
+}
+.skin[data-skin='glass'] {
+  --tx: #fff7ff;
+  --sub: #f4e6ff;
+  --accent: #e4c9ff;
+  --signal: #d5b5ff;
+  --hot: #80ecfe;
+  --lit: #30194d;
+  --radius: 15px;
+  --screen: #120d30a6;
+  --field: #efefff18;
+  --screen-shadow: inset 0 1px 0 #ffffff70, inset 0 0 0 1px #eac3ff44, 0 12px 24px #12082742;
+  background:
+    radial-gradient(ellipse at 94% 113%, #40b8d89e, transparent 57%),
+    radial-gradient(ellipse at -7% 2%, #8f58c8b5, transparent 63%),
+    linear-gradient(130deg, #351b53, #1c1636 64%, #1a234a);
+}
+.skin[data-skin='neon'] {
+  --tx: #e7fff8;
+  --sub: #9dd5c5;
+  --accent: #32f4b0;
+  --signal: #32f4b0;
+  --hot: #ccff70;
+  --lit: #002a24;
+  --screen: #061814;
+  --radius: 6px;
+  --curve: 6px;
+  --line: #28534b;
+  --field: #10322b;
+  --grid: #14372f;
+  background:
+    radial-gradient(ellipse at 50% 55%, #11382e7d, transparent 72%),
+    repeating-linear-gradient(#061714 0px, #091d19 2px, #071915 3px);
+}
+.skin[data-skin='bp'] {
+  --tx: #f4f9ff;
+  --sub: #c8e6ff;
+  --accent: #fafbff;
+  --signal: #a9e8ff;
+  --hot: #fff;
+  --lit: #10347d;
+  --line: #76baff80;
+  --field: #08358092;
+  --screen: #0c347cab;
+  --radius: 2px;
+  --curve: 2px;
+  --glow: none;
+  background:
+    linear-gradient(#73adff20 1px, transparent 1px) center/16px 16px,
+    linear-gradient(90deg, #73adff20 1px, transparent 1px) center/16px 16px,
+    linear-gradient(145deg, #2357b7, #123980);
+}
+.skin[data-skin='bp']::before,
+.skin[data-skin='bp']::after {
+  content: '';
+  width: 9px;
+  height: 9px;
+  position: absolute;
+  bottom: 10px;
+  background:
+    linear-gradient(#adceff, #adceff) center/1px 100% no-repeat,
+    linear-gradient(#adceff, #adceff) center/100% 1px no-repeat;
+}
+.skin[data-skin='bp']::before {
+  left: 11px;
+}
+.skin[data-skin='bp']::after {
+  right: 11px;
+}

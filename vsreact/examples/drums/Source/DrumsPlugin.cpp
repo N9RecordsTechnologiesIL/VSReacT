@@ -4,25 +4,17 @@
 
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <vsreact/vsreact.h>
+#include "DrumPattern.h"
 
 class DrumsProcessor final : public juce::AudioProcessor
 {
 public:
-    static constexpr int rows = 3;
-    static constexpr int steps = 16;
+    static constexpr int steps = DrumPattern::steps;
 
     DrumsProcessor()
         : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
           state (*this, nullptr, "PARAMS", createLayout())
-    {
-        // Default groove: four-on-the-floor, backbeat snare, eighth hats.
-        for (int s = 0; s < steps; ++s)
-        {
-            pattern[0][s] = (s % 4 == 0);
-            pattern[1][s] = (s % 8 == 4);
-            pattern[2][s] = (s % 2 == 0);
-        }
-    }
+    {}
 
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
     {
@@ -52,12 +44,6 @@ public:
         return layouts.getMainOutputChannelSet() == juce::AudioChannelSet::stereo();
     }
 
-    void setPattern (int row, int step, bool on)
-    {
-        if (row >= 0 && row < rows && step >= 0 && step < steps)
-            pattern[row][step].store (on);
-    }
-
     void processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) override
     {
         juce::ScopedNoDenormals noDenormals;
@@ -79,9 +65,9 @@ public:
                 if (sampleCounter == 0)
                 {
                     const int step = currentStep.load();
-                    if (pattern[0][step].load()) { kickEnv = 1.0f; kickPhase = 0.0; }
-                    if (pattern[1][step].load()) { snareEnv = 1.0f; snarePhase = 0.0; }
-                    if (pattern[2][step].load()) hatEnv = 1.0f;
+                    if (pattern.at (0, step)) { kickEnv = 1.0f; kickPhase = 0.0; }
+                    if (pattern.at (1, step)) { snareEnv = 1.0f; snarePhase = 0.0; }
+                    if (pattern.at (2, step)) hatEnv = 1.0f;
                 }
                 if (++sampleCounter >= samplesPerStep)
                 {
@@ -146,19 +132,28 @@ public:
     void getStateInformation (juce::MemoryBlock& destData) override
     {
         if (auto xml = state.copyState().createXml())
+        {
+            pattern.saveTo (*xml);
             copyXmlToBinary (*xml, destData);
+        }
     }
 
     void setStateInformation (const void* data, int sizeInBytes) override
     {
         if (auto xml = getXmlFromBinary (data, sizeInBytes))
+        {
+            if (pattern.restoreFrom (*xml))
+                patternRestored.store (true);
+            xml->removeAttribute ("drumPattern");
             state.replaceState (juce::ValueTree::fromXml (*xml));
+        }
     }
 
     juce::AudioProcessorValueTreeState state;
     std::atomic<int> currentStep { 0 };
     std::atomic<float> outputLevel { 0.0f };
-    std::atomic<bool> pattern[rows][steps];
+    DrumPattern pattern;
+    std::atomic<bool> patternRestored { false };
 
 private:
     double sampleRate = 48000.0;
@@ -184,21 +179,19 @@ public:
         options.watchForChanges = true;
         options.onNativeCall = [this] (const juce::String& name, const juce::var& args) -> juce::var
         {
-            if (name == "drums:cell")
+            if (name == "drums:getPattern")
+                return processor.pattern.snapshot();
+
+            if (name == "drums:cell" || name == "drums:pattern")
             {
-                processor.setPattern (int (args.getProperty ("row", 0)),
-                                      int (args.getProperty ("step", 0)),
-                                      bool (args.getProperty ("on", false)));
-                return true;
-            }
-            if (name == "drums:pattern")
-            {
-                // The UI announces itself with its full grid on mount.
-                if (auto* rowsVar = args.getProperty ("rows", juce::var()).getArray())
-                    for (int r = 0; r < rowsVar->size(); ++r)
-                        if (auto* row = (*rowsVar)[r].getArray())
-                            for (int s = 0; s < row->size(); ++s)
-                                processor.setPattern (r, s, bool ((*row)[s]));
+                if (name == "drums:cell")
+                {
+                    processor.pattern.set (int (args["row"]), int (args["step"]), bool (args["on"]));
+                }
+                else if (! processor.pattern.setRows (args["rows"]))
+                    return false;
+                if (! static_cast<bool> (args["initial"]))
+                    processor.updateHostDisplay (juce::AudioProcessorListener::ChangeDetails{}.withNonParameterStateChanged (true));
                 return true;
             }
             if (auto handled = bridge.handleNativeCall (name, args)) return *handled;
@@ -217,6 +210,9 @@ public:
 private:
     void timerCallback() override
     {
+        if (processor.patternRestored.exchange (false))
+            root->sendNativeEvent ("drums:restored", processor.pattern.snapshot());
+
         auto* payload = new juce::DynamicObject();
         payload->setProperty ("n", processor.currentStep.load());
         payload->setProperty ("level", processor.outputLevel.load());

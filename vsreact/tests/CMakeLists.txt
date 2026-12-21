@@ -18,6 +18,7 @@ target_sources(VSReacTTests
         KnobShaderBench.cpp
         PaintBench.cpp
         PainterKeysTests.cpp
+        ShowcaseTests.cpp
         ExampleBundleTests.cpp
         ExampleInteractionTests.cpp
         TestHelpers.h)

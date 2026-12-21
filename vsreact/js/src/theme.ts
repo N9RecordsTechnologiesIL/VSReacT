@@ -1,3 +1,58 @@
+import type { HardwareFinish } from "./physical";
+
+export type ThemeName = "classic" | "instrument" | "stealth" | "steel" | "ember"
+  | "standard" | "ether" | "neon" | "blueprint";
+
+export interface ControlColors {
+  background: string;
+  panel: string;
+  well: string;
+  line: string;
+  track: string;
+  text: string;
+  muted: string;
+  faint: string;
+  accent: string;
+  onAccent: string;
+  screen: string;
+  readout: string;
+  grid: string;
+  danger: string;
+  warning: string;
+}
+
+/** One immutable preset per editor. The optional artwork stays outside the core entry point. */
+export interface ThemePreset {
+  readonly name: ThemeName;
+  readonly colors: Readonly<ControlColors>;
+  readonly radius: number;
+  readonly finish?: HardwareFinish;
+}
+
+export const classic: ThemePreset = {
+  name: "classic",
+  radius: 6,
+  colors: {
+    background: "#0B0D0A", panel: "#191D18", well: "#10130F", line: "#393F37", track: "#30362D",
+    text: "#ECF2E8", muted: "#B7BFB2", faint: "#A0A89C", accent: "#C6F135", onAccent: "#10130F",
+    screen: "#10130F", readout: "#C6F135", grid: "#343A30", danger: "#FF675D", warning: "#FFC154",
+  },
+};
+
+export type ControlSkin = Readonly<ControlColors & Omit<ThemePreset, "colors"> & { physical: boolean }>;
+let current: ControlSkin = { ...classic.colors, name: "classic", radius: classic.radius, physical: false };
+
+/** Current QuickJS editor's resolved style. Read once per render, never per property. */
+export function skin(): ControlSkin {
+  return current;
+}
+
+export function selectPreset(preset: ThemePreset): void {
+  const { name, colors, radius, finish } = preset;
+  themeColors = { ...colors };
+  current = { ...colors, name, radius, finish, physical: !!finish };
+}
+
 export type ThemeColors = Record<string, string>;
 
 // The full Tailwind v3 color palette.
@@ -114,9 +169,16 @@ const palettes: Record<string, Record<string, string>> = {
   },
 };
 
-let themeColors: ThemeColors = {};
+// Stock labels remain legible before an app supplies its own palette.
+let themeColors: ThemeColors = { ...classic.colors };
 
 export function setThemeColors(colors: ThemeColors): void {
+  // Keep custom utility colors separate from structural properties such as "name".
+  const tokens = { ...current };
+  for (const key of Object.keys(classic.colors) as (keyof ControlColors)[]) {
+    if (Object.prototype.hasOwnProperty.call(colors, key)) tokens[key] = colors[key];
+  }
+  current = tokens;
   themeColors = { ...themeColors };
   // Stored as authored: accentColor() hands these straight to components, and
   // lower-casing here would make a control's painted colour depend on whether

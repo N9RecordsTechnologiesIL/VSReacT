@@ -22,7 +22,11 @@ RootView::RootView (RootOptions optionsIn, NativeRegistry registryIn)
 
         if (hoveredNodeId == node.id) hoveredNodeId = 0;
         if (activeNodeId == node.id)  activeNodeId = 0;
-        if (focusedNodeId == node.id) focusedNodeId = 0;
+        if (focusedNodeId == node.id)
+        {
+            focusedNodeId = 0;
+            pressedKeys.clear();
+        }
 
         if (selectionNodeId == node.id)
         {
@@ -173,9 +177,16 @@ void RootView::sendResizeEvent()
 void RootView::teardownRuntime()
 {
     runtime.reset();
+    scheduler.clear();
     tree.applyOpsJson ("[[\"clearContainer\"]]");
+    // Reload creates a fresh JS registry and can reuse every handle.
+    tree.resources() = RenderResources {};
+    dragNodeId = 0;
+    dragging = selectingText = false;
     hostedComponents.clear();
-    hoveredNodeId = activeNodeId = 0;
+    focusHistory.clear();
+    pressedKeys.clear();
+    hoveredNodeId = activeNodeId = focusedNodeId = 0;
     bundleLoaded = false;
 }
 
@@ -216,6 +227,7 @@ void RootView::relayout()
         return;
 
     tree.computeLayout (static_cast<float> (getWidth()), static_cast<float> (getHeight()));
+    syncOverlayFocus();
     syncHostedComponents();
     dispatchLayoutEvents();
     repaint();
@@ -261,20 +273,42 @@ void RootView::dispatchLayoutEvents()
 
 void RootView::syncHostedComponents()
 {
+    // A menu can open on top of a modal. Keep the original background
+    // hidden and let native fields inside the dialog stay visible.
+    const auto* overlay = activeOverlay (*tree.root());
+    const Node* modal = nullptr;
+    if (overlay != nullptr)
+        for (const auto* child : tree.root()->children)
+            if ((bool) child->props["modal"] && child->style.getString ("visibility") != "hidden"
+                && child->style.getString ("display") != "none")
+                modal = child;
+
     for (auto& [nodeId, component] : hostedComponents)
     {
         if (const auto* node = tree.find (nodeId))
         {
             const auto scroll = node->accumulatedAncestorScroll();
-            component->setBounds (node->frame
-                                      .translated (-scroll.x, -scroll.y)
-                                      .toNearestInt());
+            const auto bounds = node->frame.translated (-scroll.x, -scroll.y);
+            component->setBounds (bounds.toNearestInt());
+            bool visible = modal == nullptr || isWithin (*node, *modal);
+            for (auto* parent = node; visible && parent != nullptr; parent = parent->parent)
+            {
+                const auto style = parent->effectiveStyle();
+                visible = style.opacity() > 0.01f && style.getString ("visibility") != "hidden"
+                          && style.getString ("display") != "none";
+            }
+            // JUCE children always paint over the shadow tree. Suppress only
+            // hosts that would cover a floating menu.
+            if (visible && overlay != nullptr && overlay != modal && ! isWithin (*node, *overlay))
+                for (const auto* panel : overlay->children)
+                    if (panel->frame.intersects (bounds))
+                        visible = false;
 
-            // Hosted JUCE components always draw above painted content, so
-            // opacity-0 is the app's way to hide them under overlays.
-            component->setVisible (node->effectiveStyle().opacity() > 0.01f);
+            component->setVisible (visible);
         }
     }
+    if (errorOverlay.isVisible())
+        errorOverlay.toFront (false);
 }
 
 void RootView::hostComponentFor (Node& node)
@@ -330,16 +364,21 @@ void RootView::hostComponentFor (Node& node)
                 {
                     if (auto* old = tree.find (focusedNodeId); old != nullptr && focusedNodeId != 0)
                     {
-                        old->focused = false;
+                        old->focused = old->focusVisible = false;
 
                         if (old->listeners.contains ("blur"))
                             dispatchNodeEvent (old->id, "blur");
                     }
 
+                    current = tree.find (nodeId);
+                    if (current == nullptr)
+                        return;
+                    pressedKeys.clear();
                     focusedNodeId = nodeId;
                 }
                 else if (type == "blur" && focusedNodeId == nodeId)
                 {
+                    current->focusVisible = false;
                     focusedNodeId = 0;
                 }
 
@@ -470,59 +509,68 @@ void RootView::updateHoverState (juce::Point<float> position)
     const auto inChain = [] (const std::vector<int>& chain, int id)
     { return std::find (chain.begin(), chain.end(), id) != chain.end(); };
 
+    bool hoverStyleChanged = false;
     for (const auto id : oldChain)
         if (! inChain (newChain, id))
             if (auto* node = tree.find (id))
+            {
                 node->hovered = false;
+                hoverStyleChanged |= ! node->hoverStyle.isEmpty();
+            }
 
     for (const auto id : newChain)
         if (! inChain (oldChain, id))
             if (auto* node = tree.find (id))
+            {
                 node->hovered = true;
+                hoverStyleChanged |= ! node->hoverStyle.isEmpty();
+            }
 
     // enter/leave bubble to the nearest listener that changed chains.
     auto* oldListener = nearestListener (tree.find (hoveredNodeId), "mouseleave");
     hoveredNodeId = newId;
     auto* newListener = nearestListener (hit, "mouseenter");
+    const int enterId = newListener != nullptr ? newListener->id : 0;
 
     if (oldListener != nullptr && ! inChain (newChain, oldListener->id))
         dispatchNodeEvent (oldListener->id, "mouseleave");
 
-    if (newListener != nullptr && ! inChain (oldChain, newListener->id))
-        dispatchNodeEvent (newListener->id, "mouseenter");
+    if (enterId != 0 && ! inChain (oldChain, enterId) && tree.find (enterId) != nullptr)
+        dispatchNodeEvent (enterId, "mouseenter");
 
     // Dispatching may have mutated the tree — re-find before dereferencing.
-    juce::String cursor;
+    juce::String cursorName;
 
     for (auto* node = tree.find (hoveredNodeId); node != nullptr && node->id != 0; node = node->parent)
     {
-        cursor = node->effectiveStyle().getString ("cursor");
+        cursorName = node->effectiveStyle().getString ("cursor");
 
-        if (cursor.isNotEmpty())
+        if (cursorName.isNotEmpty())
             break;
     }
 
     // Selectable text reads as text: I-beam unless something explicit won.
-    if (cursor.isEmpty())
+    if (cursorName.isEmpty())
         for (auto* node = tree.find (hoveredNodeId); node != nullptr && node->id != 0; node = node->parent)
             if (node->isSelectableText())
             {
-                cursor = "text";
+                cursorName = "text";
                 break;
             }
 
-    setMouseCursor (cursor == "pointer"     ? juce::MouseCursor::PointingHandCursor
-                    : cursor == "text"      ? juce::MouseCursor::IBeamCursor
-                    : cursor == "grab"      ? juce::MouseCursor::DraggingHandCursor
-                    : cursor == "grabbing"  ? juce::MouseCursor::DraggingHandCursor
-                    : cursor == "move"      ? juce::MouseCursor::UpDownLeftRightResizeCursor
-                    : cursor == "ns-resize" ? juce::MouseCursor::UpDownResizeCursor
-                    : cursor == "ew-resize" ? juce::MouseCursor::LeftRightResizeCursor
-                    : cursor == "crosshair" ? juce::MouseCursor::CrosshairCursor
-                    : cursor == "not-allowed" ? juce::MouseCursor::NoCursor
+    setMouseCursor (cursorName == "pointer"     ? juce::MouseCursor::PointingHandCursor
+                    : cursorName == "text"      ? juce::MouseCursor::IBeamCursor
+                    : cursorName == "grab"      ? juce::MouseCursor::DraggingHandCursor
+                    : cursorName == "grabbing"  ? juce::MouseCursor::DraggingHandCursor
+                    : cursorName == "move"      ? juce::MouseCursor::UpDownLeftRightResizeCursor
+                    : cursorName == "ns-resize" ? juce::MouseCursor::UpDownResizeCursor
+                    : cursorName == "ew-resize" ? juce::MouseCursor::LeftRightResizeCursor
+                    : cursorName == "crosshair" ? juce::MouseCursor::CrosshairCursor
+                    : cursorName == "not-allowed" ? juce::MouseCursor::NoCursor
                                             : juce::MouseCursor::NormalCursor);
 
-    repaint();
+    if (hoverStyleChanged)
+        repaint();
 }
 
 void RootView::mouseMove (const juce::MouseEvent& e)
@@ -554,11 +602,13 @@ void RootView::mouseExit (const juce::MouseEvent&)
 
 namespace
 {
-    juce::var dragPayload (juce::Point<float> position, juce::Point<float> start)
+    juce::var dragPayload (juce::Point<float> position, juce::Point<float> start, juce::Point<float> adjusted)
     {
         auto* payload = new juce::DynamicObject();
         payload->setProperty ("dx", position.x - start.x);
         payload->setProperty ("dy", position.y - start.y);
+        payload->setProperty ("controlDx", adjusted.x);
+        payload->setProperty ("controlDy", adjusted.y);
         payload->setProperty ("x", position.x);
         payload->setProperty ("y", position.y);
         return juce::var (payload);
@@ -578,7 +628,8 @@ void RootView::mouseDown (const juce::MouseEvent& e)
 
     dragNodeId = 0;
     dragging = false;
-    dragStartPosition = e.position;
+    dragStartPosition = lastDragPosition = e.position;
+    controlDelta = {};
 
     for (auto* node = hit; node != nullptr; node = node->parent)
     {
@@ -611,9 +662,11 @@ void RootView::mouseDown (const juce::MouseEvent& e)
 
     // Click-to-focus: nearest focusable ancestor, or blur on empty space.
     auto* focusable = vsreact::nearestFocusable (hit);
+    const int hitId = hit != nullptr ? hit->id : 0;
     focusNode (focusable != nullptr ? focusable->id : 0);
 
-    auto* target = nearestPressTarget (hit);
+    // A blur handler can unmount the hit node.
+    auto* target = nearestPressTarget (hitId == 0 ? nullptr : tree.find (hitId));
 
     if (target == nullptr)
         return;
@@ -648,6 +701,11 @@ void RootView::mouseDrag (const juce::MouseEvent& e)
     if (node == nullptr || dragNodeId == 0)
         return;
 
+    // Integrate only the new distance at fine sensitivity. Changing Shift mid-drag
+    // must never rescale the previous movement or warp absolute pointer events.
+    controlDelta += (e.position - lastDragPosition) * (e.mods.isShiftDown() ? 0.1f : 1.0f);
+    lastDragPosition = e.position;
+
     if (! dragging)
     {
         if (e.position.getDistanceFrom (dragStartPosition) < 3.0f)
@@ -656,11 +714,11 @@ void RootView::mouseDrag (const juce::MouseEvent& e)
         dragging = true;
 
         if (node->listeners.contains ("dragstart"))
-            dispatchNodeEvent (dragNodeId, "dragstart", dragPayload (e.position, dragStartPosition));
+            dispatchNodeEvent (dragNodeId, "dragstart", dragPayload (e.position, dragStartPosition, controlDelta));
     }
 
     if (auto* current = tree.find (dragNodeId); current != nullptr && current->listeners.contains ("drag"))
-        dispatchNodeEvent (dragNodeId, "drag", dragPayload (e.position, dragStartPosition));
+        dispatchNodeEvent (dragNodeId, "drag", dragPayload (e.position, dragStartPosition, controlDelta));
 }
 
 void RootView::mouseUp (const juce::MouseEvent& e)
@@ -674,7 +732,7 @@ void RootView::mouseUp (const juce::MouseEvent& e)
     {
         if (auto* node = tree.find (dragNodeId); node != nullptr && dragNodeId != 0
             && node->listeners.contains ("dragend"))
-            dispatchNodeEvent (dragNodeId, "dragend", dragPayload (e.position, dragStartPosition));
+            dispatchNodeEvent (dragNodeId, "dragend", dragPayload (e.position, dragStartPosition, controlDelta));
     }
 
     dragNodeId = 0;
@@ -770,6 +828,7 @@ void RootView::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheel
                                             scrollable->scrollX - deltaX * 400.0f);
 
     syncHostedComponents();
+    dispatchLayoutEvents();
     updateHoverState (e.position);
     repaint();
 }
@@ -791,41 +850,107 @@ void RootView::clearSelection()
     selectionNodeId = 0;
 }
 
-void RootView::focusNode (int nodeId)
+void RootView::syncOverlayFocus()
+{
+    auto* overlay = activeOverlay (*tree.root());
+    const int scope = overlay == nullptr ? 0 : overlay->id;
+    if (scope == (focusHistory.empty() ? 0 : focusHistory.back().first))
+        return;
+
+    int target = focusedNodeId;
+    while (! focusHistory.empty() && tree.find (focusHistory.back().first) == nullptr)
+    {
+        target = focusHistory.back().second;
+        focusHistory.pop_back();
+    }
+
+    if (scope != 0 && (focusHistory.empty() || focusHistory.back().first != scope))
+    {
+        focusHistory.emplace_back (scope, target);
+        auto* first = nextFocusable (*tree.root(), 0, false);
+        target = first == nullptr ? 0 : first->id;
+    }
+
+    // Do not dispatch focus events in the middle of a React commit.
+    juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<RootView> (this), scope, target]
+    {
+        if (safe == nullptr || ! safe->isShowing())
+            return;
+        const auto* current = activeOverlay (*safe->tree.root());
+        if ((current == nullptr ? 0 : current->id) != scope)
+            return;
+        auto* next = safe->tree.find (target);
+        if (next != nullptr && target != 0 && isFocusable (*next)
+            && (current == nullptr || isWithin (*next, *current)))
+            safe->focusNode (target, true);
+    });
+}
+
+void RootView::focusNode (int nodeId, bool keyboard)
 {
     if (focusedNodeId == nodeId)
+    {
+        if (auto* node = tree.find (nodeId); node != nullptr && nodeId != 0)
+        {
+            node->focusVisible = keyboard;
+            repaint();
+        }
         return;
+    }
 
     if (auto* old = tree.find (focusedNodeId); old != nullptr && focusedNodeId != 0)
     {
-        old->focused = false;
-
-        if (old->listeners.contains ("blur"))
+        old->focused = old->focusVisible = false;
+        if (old->type != "textinput" && old->listeners.contains ("blur"))
             dispatchNodeEvent (old->id, "blur");
     }
 
-    focusedNodeId = nodeId;
-
+    pressedKeys.clear();
+    focusedNodeId = tree.find (nodeId) != nullptr ? nodeId : 0;
     if (auto* next = tree.find (nodeId); next != nullptr && nodeId != 0)
     {
         next->focused = true;
+        next->focusVisible = keyboard;
+        const bool input = next->type == "textinput";
 
-        if (next->listeners.contains ("focus"))
-            dispatchNodeEvent (next->id, "focus");
+        if (keyboard)
+        {
+            auto rect = next->frame;
+            for (auto* parent = next->parent; parent != nullptr; parent = parent->parent)
+            {
+                if (! parent->isScrollable())
+                    continue;
 
-        // Text inputs take real JUCE keyboard focus in their hosted editor;
-        // everything else keys through the RootView.
-        if (next->type == "textinput")
+                const auto viewport = parent->frame;
+                const auto reveal = [] (float offset, float start, float end, float limit)
+                {
+                    return juce::jlimit (0.0f, limit, juce::jmin (start, juce::jmax (offset, end)));
+                };
+                parent->scrollY = reveal (parent->scrollY, rect.getY() - viewport.getY(),
+                                           rect.getBottom() - viewport.getBottom(), parent->maxScroll());
+                parent->scrollX = reveal (parent->scrollX, rect.getX() - viewport.getX(),
+                                           rect.getRight() - viewport.getRight(), parent->maxScrollX());
+                rect = rect.translated (-parent->scrollX, -parent->scrollY);
+            }
+            syncHostedComponents();
+        }
+
+        // Hosted editors emit their own focus and blur exactly once.
+        if (input)
         {
             if (const auto host = hostedComponents.find (nodeId); host != hostedComponents.end())
-                host->second->grabKeyboardFocus();
+                static_cast<TextInputHost*> (host->second.get())->focusEditor();
         }
         else
         {
             grabKeyboardFocus();
+            if (auto* n = tree.find (nodeId); n != nullptr && n->listeners.contains ("focus"))
+                dispatchNodeEvent (nodeId, "focus");
         }
-    }
 
+        if (keyboard)
+            dispatchLayoutEvents();
+    }
     repaint();
 }
 
@@ -852,8 +977,19 @@ juce::String RootView::keyName (const juce::KeyPress& key)
     return character != 0 ? juce::String::charToString (character) : juce::String();
 }
 
+void RootView::focusLost (FocusChangeType)
+{
+    // A key released outside the editor may never send a key-up here.
+    if (auto* node = tree.find (focusedNodeId); node != nullptr && focusedNodeId != 0
+        && node->type != "textinput" && ! hasKeyboardFocus (true))
+        focusNode (0);
+}
+
 bool RootView::keyPressed (const juce::KeyPress& key)
 {
+    if (errorOverlay.isVisible())
+        return false;
+
     // Ctrl/Cmd+C copies the active text selection (the visible, painted text).
     if (key == juce::KeyPress ('c', juce::ModifierKeys::commandModifier, 0))
     {
@@ -867,20 +1003,27 @@ bool RootView::keyPressed (const juce::KeyPress& key)
         }
     }
 
-    // Escape drops the selection but still reaches the focused node.
+    auto* scope = activeOverlay (*tree.root());
     if (key.getKeyCode() == juce::KeyPress::escapeKey)
+    {
         clearSelection();
+        if (scope != nullptr)
+        {
+            dispatchNodeEvent (scope->id, "dismiss");
+            return true;
+        }
+    }
 
     if (key.getKeyCode() == juce::KeyPress::tabKey)
     {
         if (auto* next = vsreact::nextFocusable (*tree.root(), focusedNodeId,
                                                  key.getModifiers().isShiftDown()))
         {
-            focusNode (next->id);
+            focusNode (next->id, true);
             return true;
         }
 
-        return false;
+        return scope != nullptr;
     }
 
     if (auto* node = tree.find (focusedNodeId); node != nullptr && focusedNodeId != 0
@@ -891,7 +1034,17 @@ bool RootView::keyPressed (const juce::KeyPress& key)
         if (name.isEmpty())
             return false;
 
-        pressedKeys.addIfNotAlreadyThere (key);
+        if (scope != nullptr && ! isWithin (*node, *scope))
+            return false;
+
+        const auto filter = node->props["keyFilter"].toString();
+        const auto mods = key.getModifiers();
+        if (filter.isNotEmpty() && (mods.isCtrlDown() || mods.isAltDown() || mods.isCommandDown()
+            || ! juce::StringArray::fromTokens (filter, "|", "").contains (name)))
+            return false;
+
+        if (node->listeners.contains ("keyup"))
+            pressedKeys.addIfNotAlreadyThere (key);
 
         if (! node->listeners.contains ("keydown"))
             return true; // tracked for keyup only
@@ -916,7 +1069,7 @@ bool RootView::keyStateChanged (bool isKeyDown)
 
     bool handled = false;
 
-    for (int i = pressedKeys.size(); --i >= 0;)
+    for (int i = pressedKeys.size(); --i >= 0 && i < pressedKeys.size();)
     {
         const auto key = pressedKeys.getReference (i);
 

@@ -4,7 +4,7 @@ const result = await Bun.build({
   entrypoints: ["src/main.tsx"],
   target: "browser",
   format: "iife",
-  minify: false,
+  minify: true,
   sourcemap: "external",
   define: {
     "process.env.NODE_ENV": '"production"',

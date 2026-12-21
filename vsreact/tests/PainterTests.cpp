@@ -19,6 +19,25 @@ public:
 
     void runTest() override
     {
+        beginTest ("SVG fill and stroke gradient descriptors reach the native painter");
+        {
+            vsreact::ShadowTree tree;
+            tree.applyOpsJson (R"([
+                ["create", 1, "svg"],
+                ["setProps", 1, {"viewBox":"0 0 100 100","style":{"width":100,"height":100}}],
+                ["create", 2, "svgpath"],
+                ["setProps", 2, {"d":"M 12 12 H 88 V 88 H 12 Z",
+                  "fill":{"gradientType":"linear","gradientFrom":"#ff0000","gradientTo":"#ff00ff"},
+                  "stroke":{"gradientType":"linear","gradientFrom":"#00ff00","gradientTo":"#00ffff"},
+                  "strokeWidth":6}],
+                ["appendChild", 1, 2],
+                ["appendChild", 0, 1]
+            ])");
+            const auto image = renderTree (tree, 100, 100);
+            expect (image.getPixelAt (50, 50).getRed() > 240);
+            expect (image.getPixelAt (12, 50).getGreen() > 240);
+        }
+
         beginTest ("fills background color");
         {
             vsreact::ShadowTree tree;

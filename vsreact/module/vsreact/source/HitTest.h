@@ -23,6 +23,10 @@ Node* hitTestScrollable (Node& root, juce::Point<float> position);
     focus / blur, or declares a focusStyle. */
 bool isFocusable (const Node& node);
 
+/** The topmost root-level dismissible overlay owns keyboard navigation. */
+Node* activeOverlay (Node& root);
+bool isWithin (const Node& node, const Node& ancestor);
+
 /** The next focusable node after `currentId` in tree (DFS) order, wrapping;
     backwards for Shift-Tab. Returns nullptr when nothing is focusable. */
 Node* nextFocusable (Node& root, int currentId, bool backwards);

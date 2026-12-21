@@ -3,14 +3,20 @@
 // Each has a Param* variant bound to an APVTS parameter.
 
 import { useEffect, useRef, useState } from "react";
-import { View, Text } from "./primitives";
-import { accentColor as themeAccent } from "./theme";
+import { View, Text, Image } from "./primitives";
+import { registerImage } from "./images";
+import { faderTravel, PhysicalDial, PhysicalFader, type HardwareFinish } from "./physical";
+import { DigitalDial, DigitalFader, PadGrid } from "./instruments";
+import { keyFace } from "./button";
+import { skin, accentColor as themeAccent } from "./theme";
 import { KnobFace, knobTextPlacement, type KnobVariant } from "./knobskins";
-import type { DragEventPayload, KeyEventPayload, WheelEventPayload } from "./primitives";
+import type { DragEventPayload, WheelEventPayload } from "./primitives";
 import { useParameter, useParameterList } from "./parameters";
 import type { ParameterHandle } from "./parameters";
 import { useSpring } from "./animation";
 import { useLayoutRect } from "./hooks";
+import { choiceNavigation, padNavigation, pressable, rangeNavigation } from "./interaction";
+import { ChoiceMenu } from "./menu";
 import { useOverlay } from "./overlay";
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
@@ -51,46 +57,26 @@ export function useParamGestures(p: ParameterHandle, opts: ParamGestureOptions =
     p.end();
   };
   return {
+    ...rangeNavigation(p.value, tap, false, resetTo === null ? undefined : resetTo ?? p.defaultValue),
     onDragStart: () => {
       start.current = p.value;
       p.begin();
     },
-    onDrag: (e: DragEventPayload) => p.set(dragToValue(start.current, e.dy, sensitivity)),
+    onDrag: (e: DragEventPayload) => p.set(dragToValue(start.current, (e.controlDy ?? e.dy), sensitivity)),
     onDragEnd: () => p.end(),
     onDoubleClick: resetTo === null ? undefined : () => tap(resetTo ?? p.defaultValue),
     onWheel: wheelStep === 0 ? undefined : (e: WheelEventPayload) => tap(p.value + e.dy * wheelStep),
   };
 }
 
-/** Web <input type="range"> keyboard model for a normalized control:
-    arrows ±0.01 (shift = ±0.001 fine), PageUp/Down ±0.1, Home/End 0/1.
-    Returns the new value, or null for keys the control doesn't own. */
-export function sliderKeyTarget(value: number, e: KeyEventPayload): number | null {
-  const step = e.shift ? 0.001 : 0.01;
-  switch (e.key) {
-    case "ArrowUp":
-    case "ArrowRight":
-      return clamp01(value + step);
-    case "ArrowDown":
-    case "ArrowLeft":
-      return clamp01(value - step);
-    case "PageUp":
-      return clamp01(value + 0.1);
-    case "PageDown":
-      return clamp01(value - 0.1);
-    case "Home":
-      return 0;
-    case "End":
-      return 1;
-    default:
-      return null;
-  }
-}
+export { sliderKeyTarget } from "./interaction";
 
 const ARC_START = -135;
 const ARC_END = 135;
 
 export interface KnobProps {
+  /** Optional rendered hardware from @vsreact/core/hardware. */
+  finish?: HardwareFinish;
   value: number; // normalized 0..1
   text?: string;
   label?: string;
@@ -116,6 +102,7 @@ export interface KnobProps {
 }
 
 export function Knob({
+  finish,
   value,
   text,
   label,
@@ -124,8 +111,8 @@ export function Knob({
   defaultValue,
   bipolar,
   wheelSensitivity = 0.4,
-  variant = "arc",
-  trackColor = "#2A2F27",
+  variant,
+  trackColor = skin().name === "classic" ? "#2A2F27" : skin().track,
   valueColor = themeAccent(),
   onChange,
   onBegin,
@@ -135,7 +122,12 @@ export function Knob({
   const clamped = clamp01(value);
   const angle = ARC_START + (ARC_END - ARC_START) * clamped;
   const center = (ARC_START + ARC_END) / 2;
-  const textInside = knobTextPlacement(variant) === "inside";
+  // An explicit variant can opt out of a preset's physical artwork.
+  const digital = !variant && !finish && !skin().physical && skin().name !== "classic";
+  if (!variant) finish ??= skin().finish;
+  variant ??= "arc";
+  const compact = digital && size <= 62;
+  const textInside = !finish && !compact && knobTextPlacement(variant) === "inside";
 
   const nudge = (target: number) => {
     onBegin?.();
@@ -145,7 +137,7 @@ export function Knob({
 
   // "arc" keeps its native arc keys; every other face is a KnobFace tree.
   const arcStyle: Record<string, number | string> =
-    variant === "arc"
+    !finish && !digital && variant === "arc"
       ? {
           arcTrackColor: trackColor,
           arcColor: valueColor,
@@ -158,7 +150,7 @@ export function Knob({
       : {};
 
   return (
-    <View className="items-center gap-2">
+    <View className={compact ? "items-center gap-[3]" : "items-center gap-2"}>
       <View
         className={`items-center justify-center ${disabled ? "opacity-40" : "cursor-pointer"}`}
         style={{
@@ -174,7 +166,7 @@ export function Knob({
                 onBegin?.();
               }
         }
-        onDrag={disabled ? undefined : (e) => onChange(dragToValue(startValue.current, e.dy))}
+        onDrag={disabled ? undefined : (e) => onChange(dragToValue(startValue.current, (e.controlDy ?? e.dy)))}
         onDragEnd={disabled ? undefined : () => onEnd?.()}
         onDoubleClick={
           disabled || defaultValue === undefined ? undefined : () => nudge(defaultValue)
@@ -182,20 +174,18 @@ export function Knob({
         onWheel={
           disabled || wheelSensitivity === 0
             ? undefined
-            : (e) => nudge(clamped + e.dy * wheelSensitivity)
+            : (e) => e.dy !== 0 && nudge(clamped + e.dy * wheelSensitivity)
         }
-        onKeyDown={
-          disabled
-            ? undefined
-            : (e) => {
-                const target = sliderKeyTarget(clamped, e);
-                if (target !== null) nudge(target);
-              }
-        }
+        {...rangeNavigation(clamped, nudge, disabled, defaultValue)}
       >
-        {variant !== "arc" ? (
+        {finish ? (
+          <PhysicalDial finish={finish} size={size} angle={angle} ticks={false} bipolar={bipolar} color={valueColor} track={trackColor} />
+        ) : digital ? (
+          <DigitalDial value={clamped} size={size} bipolar={bipolar} color={valueColor} track={trackColor} />
+        ) : variant !== "arc" ? (
           <KnobFace
             variant={variant}
+            bipolar={bipolar}
             value={clamped}
             size={size}
             trackColor={trackColor}
@@ -206,7 +196,7 @@ export function Knob({
           <Text
             className={`font-bold text-center ${variant === "neon" ? "" : "text-text"}`}
             style={{
-              fontSize: Math.max(10, size * (variant === "gauge" ? 0.2 : 0.16)),
+              fontSize: Math.max(12, size * (variant === "gauge" ? 0.2 : 0.16)),
               // Sit clear of the blueprint dial's hub and pointer.
               ...(variant === "blueprint"
                 ? { position: "absolute", left: 0, right: 0, top: "57%", fontSize: Math.max(9, size * 0.13) }
@@ -221,18 +211,20 @@ export function Knob({
         ) : null}
       </View>
       {text !== undefined && ! textInside ? (
-        <Text className="text-text font-bold text-center" style={{ fontSize: Math.max(10, size * 0.15) }}>
+        <Text className="text-text font-bold text-center" style={{ fontSize: compact ? 11 : Math.max(12, size * 0.16) }}>
           {text}
         </Text>
       ) : null}
       {label !== undefined ? (
-        <Text className="text-faint text-[10] font-bold tracking-widest">{label}</Text>
+        <Text className="text-faint text-[11] font-bold tracking-wide">{label}</Text>
       ) : null}
     </View>
   );
 }
 
 export interface ParamKnobProps {
+  /** Optional rendered hardware from @vsreact/core/hardware. */
+  finish?: HardwareFinish;
   paramId: string;
   label?: string;
   size?: number;
@@ -264,6 +256,8 @@ export function ParamKnob({ paramId, label, ...rest }: ParamKnobProps) {
 }
 
 export interface SliderProps {
+  /** Optional rendered hardware from @vsreact/core/hardware. */
+  finish?: HardwareFinish;
   value: number; // normalized 0..1
   /** Track length when horizontal (default 160). */
   width?: number;
@@ -287,6 +281,7 @@ export interface SliderProps {
 }
 
 export function Slider({
+  finish,
   value,
   width = 160,
   height = 160,
@@ -296,12 +291,13 @@ export function Slider({
   disabled,
   defaultValue,
   wheelSensitivity = 0.4,
-  trackColor = "#2A2F27",
+  trackColor = skin().name === "classic" ? "#2A2F27" : skin().track,
   valueColor = themeAccent(),
   onChange,
   onBegin,
   onEnd,
 }: SliderProps) {
+  finish ??= skin().finish;
   const startValue = useRef(0);
   const clamped = clamp01(value);
 
@@ -323,13 +319,35 @@ export function Slider({
   const onWheel =
     disabled || wheelSensitivity === 0
       ? undefined
-      : (e: { dy: number }) => nudge(clamped + e.dy * wheelSensitivity);
-  const onKeyDown = disabled
-    ? undefined
-    : (e: KeyEventPayload) => {
-        const target = sliderKeyTarget(clamped, e);
-        if (target !== null) nudge(target);
-      };
+      : (e: { dy: number }) => e.dy !== 0 && nudge(clamped + e.dy * wheelSensitivity);
+  const navigation = rangeNavigation(clamped, nudge, disabled, defaultValue);
+
+  if (finish || skin().name !== "classic") {
+    const thickness = finish ? 42 : 24;
+    const w = vertical ? thickness : Math.max(20, width);
+    const h = vertical ? Math.max(20, height) : thickness;
+    const length = vertical ? h : w;
+    const travel = finish ? faderTravel(length, thickness) : length - 16;
+    return (
+      <View className="items-center gap-2">
+        <View
+          className={disabled ? "opacity-40" : "cursor-pointer"}
+          style={{ width: w, height: h }}
+          onDragStart={onDragStart}
+          onDrag={disabled ? undefined : (e) => onChange(clamp01(startValue.current + (vertical ? -(e.controlDy ?? e.dy) : (e.controlDx ?? e.dx)) / travel))}
+          onDragEnd={onDragEnd}
+          onDoubleClick={onDoubleClick}
+          onWheel={onWheel}
+          {...navigation}
+        >
+          {finish
+            ? <PhysicalFader finish={finish} width={w} height={h} vertical={vertical} value={clamped} />
+            : <DigitalFader length={length} vertical={vertical} bar={barThumb} value={clamped} color={valueColor} track={trackColor} />}
+        </View>
+        {label !== undefined ? <Text className="text-faint text-[11] font-bold tracking-wide">{label}</Text> : null}
+      </View>
+    );
+  }
 
   if (vertical) {
     return (
@@ -338,11 +356,11 @@ export function Slider({
           className={`w-[18] relative ${disabled ? "opacity-40" : "cursor-pointer"}`}
           style={{ height }}
           onDragStart={onDragStart}
-          onDrag={disabled ? undefined : (e) => onChange(clamp01(startValue.current - e.dy / height))}
+          onDrag={disabled ? undefined : (e) => onChange(clamp01(startValue.current - (e.controlDy ?? e.dy) / height))}
           onDragEnd={onDragEnd}
           onDoubleClick={onDoubleClick}
           onWheel={onWheel}
-          onKeyDown={onKeyDown}
+          {...navigation}
         >
           <View
             className="absolute w-[4] rounded-full left-[7] top-0 bottom-0"
@@ -365,7 +383,7 @@ export function Slider({
           )}
         </View>
         {label !== undefined ? (
-          <Text className="text-faint text-[10] font-bold tracking-widest">{label}</Text>
+          <Text className="text-faint text-[11] font-bold tracking-wide">{label}</Text>
         ) : null}
       </View>
     );
@@ -377,11 +395,11 @@ export function Slider({
         className={`h-[18] justify-center relative ${disabled ? "opacity-40" : "cursor-pointer"}`}
         style={{ width }}
         onDragStart={onDragStart}
-        onDrag={disabled ? undefined : (e) => onChange(clamp01(startValue.current + e.dx / width))}
+        onDrag={disabled ? undefined : (e) => onChange(clamp01(startValue.current + (e.controlDx ?? e.dx) / width))}
         onDragEnd={onDragEnd}
         onDoubleClick={onDoubleClick}
         onWheel={onWheel}
-        onKeyDown={onKeyDown}
+        {...navigation}
       >
         <View className="h-[4] rounded-full" style={{ backgroundColor: trackColor }} />
         <View
@@ -401,18 +419,21 @@ export function Slider({
         )}
       </View>
       {label !== undefined ? (
-        <Text className="text-faint text-[10] font-bold tracking-widest">{label}</Text>
+        <Text className="text-faint text-[11] font-bold tracking-wide">{label}</Text>
       ) : null}
     </View>
   );
 }
 
 export interface ParamSliderProps {
+  /** Optional rendered hardware from @vsreact/core/hardware. */
+  finish?: HardwareFinish;
   paramId: string;
   label?: string;
   width?: number;
   height?: number;
   vertical?: boolean;
+  barThumb?: boolean;
   wheelSensitivity?: number;
 }
 
@@ -437,6 +458,8 @@ export function ParamSlider({ paramId, label, ...rest }: ParamSliderProps) {
 // ── Toggle ─────────────────────────────────────────────────────────────
 
 export interface ToggleProps {
+  /** Optional rendered hardware from @vsreact/core/hardware. */
+  finish?: HardwareFinish;
   on: boolean;
   label?: string;
   /** Side captions, hardware style: <Toggle offLabel="OFF" onLabel="ON" />. */
@@ -453,18 +476,22 @@ export interface ToggleProps {
 
 /** A switch with a spring-animated thumb — bypass, on/off, A/B. */
 export function Toggle({
+  finish,
   on,
   label,
   offLabel,
   onLabel,
   size = 22,
   disabled,
-  trackColor = "#2A2F27",
+  trackColor = skin().name === "classic" ? "#2A2F27" : skin().track,
   onColor = themeAccent(),
-  thumbColor = "#F4F4F5",
+  thumbColor = skin().name === "classic" ? "#F4F4F5" : on ? skin().onAccent : skin().text,
   onChange,
 }: ToggleProps) {
-  const t = useSpring(on ? 1 : 0, { stiffness: 300, damping: 28 });
+  finish ??= skin().finish;
+  const square = skin().name === "neon" || skin().name === "blueprint";
+  const radius = square ? skin().radius : size;
+  const t = useSpring(!finish && on ? 1 : 0, { stiffness: 300, damping: 28 });
   const trackWidth = Math.round(size * 1.8);
   const thumb = size - 6;
   const travel = trackWidth - thumb - 6;
@@ -475,51 +502,57 @@ export function Toggle({
         {offLabel !== undefined ? (
           <Text
             className="text-[9] font-bold tracking-widest"
-            style={{ color: on ? "#6f6e66" : "#ECF2E8" }}
+            style={{ color: on ? skin().faint : skin().text }}
           >
             {offLabel}
           </Text>
         ) : null}
-        <View
-          className={`relative rounded-full ${disabled ? "opacity-40" : "cursor-pointer"}`}
-          style={{ width: trackWidth, height: size, backgroundColor: on ? onColor : trackColor }}
-          onClick={disabled ? undefined : () => onChange(!on)}
-          onKeyDown={
-            disabled
-              ? undefined
-              : (e) => {
-                  if (e.key === "Enter" || e.key === " ") onChange(!on);
-                }
-          }
-        >
+        {finish ? (
           <View
-            className="absolute rounded-full"
-            style={{
-              width: thumb,
-              height: thumb,
-              top: 3,
-              left: 3 + clamp01(t) * travel,
-              backgroundColor: thumbColor,
-            }}
-          />
-        </View>
+            className={disabled ? "opacity-40" : "cursor-pointer"}
+            style={{ width: size * 2.4, height: size * 2.4 }}
+            {...pressable(() => onChange(!on), disabled)}
+          >
+            <Image className="absolute inset-0" style={{ objectFit: "fill" }} src={registerImage(on ? finish.on : finish.off)} />
+          </View>
+        ) : (
+          <View
+            className={`relative rounded-full ${disabled ? "opacity-40" : "cursor-pointer"}`}
+            style={{ width: trackWidth, height: size, borderRadius: radius, backgroundColor: on ? onColor : trackColor }}
+            {...pressable(() => onChange(!on), disabled)}
+          >
+            <View
+              className="absolute rounded-full"
+              style={{
+                width: thumb,
+                height: thumb,
+                top: 3,
+                left: 3 + clamp01(t) * travel,
+                backgroundColor: thumbColor,
+                borderRadius: Math.max(1, radius - 2),
+              }}
+            />
+          </View>
+        )}
         {onLabel !== undefined ? (
           <Text
             className="text-[9] font-bold tracking-widest"
-            style={{ color: on ? "#ECF2E8" : "#6f6e66" }}
+            style={{ color: on ? skin().text : skin().faint }}
           >
             {onLabel}
           </Text>
         ) : null}
       </View>
       {label !== undefined ? (
-        <Text className="text-faint text-[10] font-bold tracking-widest">{label}</Text>
+        <Text className="text-faint text-[11] font-bold tracking-wide">{label}</Text>
       ) : null}
     </View>
   );
 }
 
 export interface ParamToggleProps {
+  /** Optional rendered hardware from @vsreact/core/hardware. */
+  finish?: HardwareFinish;
   paramId: string;
   label?: string;
   /** Hardware-style side captions, forwarded to Toggle. */
@@ -575,8 +608,8 @@ export function XYPad({
   height = 160,
   label,
   disabled,
-  trackColor = "#161B17",
-  valueColor = themeAccent(),
+  trackColor = skin().name === "classic" ? "#161B17" : skin().screen,
+  valueColor = skin().name === "classic" ? themeAccent() : skin().readout,
   onChange,
   onBegin,
   onEnd,
@@ -592,7 +625,7 @@ export function XYPad({
     <View className="items-center gap-2">
       <View
         className={`relative rounded-lg overflow-hidden border ${disabled ? "opacity-40" : "cursor-pointer"}`}
-        style={{ width, height, backgroundColor: trackColor, borderColor: "#00000055" }}
+        style={{ width, height, backgroundColor: trackColor, borderColor: skin().line, borderRadius: skin().radius }}
         onDragStart={
           disabled
             ? undefined
@@ -606,25 +639,18 @@ export function XYPad({
             ? undefined
             : (e) =>
                 onChange(
-                  clamp01(start.current.x + e.dx / width),
-                  clamp01(start.current.y - e.dy / height),
+                  clamp01(start.current.x + (e.controlDx ?? e.dx) / width),
+                  clamp01(start.current.y - (e.controlDy ?? e.dy) / height),
                 )
         }
         onDragEnd={disabled ? undefined : () => onEnd?.()}
-        onKeyDown={
-          disabled
-            ? undefined
-            : (e) => {
-                const step = e.shift ? 0.001 : 0.01;
-                const dx = e.key === "ArrowRight" ? step : e.key === "ArrowLeft" ? -step : 0;
-                const dy = e.key === "ArrowUp" ? step : e.key === "ArrowDown" ? -step : 0;
-                if (dx === 0 && dy === 0) return;
-                onBegin?.();
-                onChange(clamp01(cxv + dx), clamp01(cyv + dy));
-                onEnd?.();
-              }
-        }
+        {...padNavigation(cxv, cyv, (nx, ny) => {
+          onBegin?.();
+          onChange(nx, ny);
+          onEnd?.();
+        }, disabled)}
       >
+        {skin().name !== "classic" && <PadGrid color={skin().grid} />}
         <View
           className="absolute left-0 right-0 h-[1]"
           style={{ top: ty + thumb / 2, backgroundColor: valueColor, opacity: 0.35 }}
@@ -635,11 +661,11 @@ export function XYPad({
         />
         <View
           className="absolute rounded-full"
-          style={{ width: thumb, height: thumb, left: tx, top: ty, backgroundColor: valueColor }}
+          style={{ width: thumb, height: thumb, left: tx, top: ty, backgroundColor: valueColor, borderColor: trackColor, borderWidth: 2 }}
         />
       </View>
       {label !== undefined ? (
-        <Text className="text-faint text-[10] font-bold tracking-widest">{label}</Text>
+        <Text className="text-faint text-[11] font-bold tracking-wide">{label}</Text>
       ) : null}
     </View>
   );
@@ -702,26 +728,28 @@ export function Segmented({
   index,
   label,
   disabled,
-  trackColor = "#2A2F27",
+  trackColor = skin().name === "classic" ? "#2A2F27" : skin().track,
   activeColor = themeAccent(),
-  textColor = "#a1a1aa",
-  activeTextColor = "#09090b",
+  textColor = skin().muted,
+  activeTextColor = skin().onAccent,
   onChange,
 }: SegmentedProps) {
   const current = Math.min(options.length - 1, Math.max(0, index));
+  const pick = (next: number) => { if (current !== next) onChange(next); };
 
   return (
     <View className="items-center gap-2">
       <View
         className={`flex-row rounded-lg p-[3] gap-[3] ${disabled ? "opacity-40" : ""}`}
-        style={{ backgroundColor: trackColor }}
+        style={{ backgroundColor: trackColor, borderRadius: skin().radius }}
+        {...choiceNavigation(current, options.length, onChange, disabled)}
       >
         {options.map((option, i) => (
           <View
             key={`${option}-${i}`}
-            className={`px-3 py-[6] rounded-md ${disabled ? "" : "cursor-pointer"}`}
-            style={{ backgroundColor: i === current ? activeColor : "#00000000" }}
-            onClick={disabled ? undefined : () => onChange(i)}
+            className={`px-3 py-[6] rounded-md ${disabled ? "" : "cursor-pointer hover:opacity-85 active:opacity-70"}`}
+            style={{ backgroundColor: i === current ? activeColor : skin().panel, borderRadius: Math.max(1, skin().radius - 2), ...keyFace(i === current) }}
+            onClick={disabled ? undefined : () => pick(i)}
           >
             <Text
               className="text-[11] font-bold tracking-wide"
@@ -733,7 +761,7 @@ export function Segmented({
         ))}
       </View>
       {label !== undefined ? (
-        <Text className="text-faint text-[10] font-bold tracking-widest">{label}</Text>
+        <Text className="text-faint text-[11] font-bold tracking-wide">{label}</Text>
       ) : null}
     </View>
   );
@@ -797,7 +825,7 @@ function GenericEditorKnob({
   const param = useParameter(paramId);
 
   return (
-    <View className="items-center gap-1">
+    <View className="items-center gap-1" style={{ width: Math.max(76, (size ?? 72) + 8) }}>
       <Knob
         value={param.value}
         size={size}
@@ -809,7 +837,7 @@ function GenericEditorKnob({
         onEnd={param.end}
       />
       <Text className="text-text text-[11] font-bold">{param.text}</Text>
-      <Text className="text-faint text-[9] font-bold tracking-widest">
+      <Text className="text-faint text-[10] text-center truncate font-bold tracking-wide">
         {param.name.toUpperCase()}
       </Text>
     </View>
@@ -822,14 +850,19 @@ function GenericEditorKnob({
 export function GenericEditor({ columns = 4, size = 72, trackColor, valueColor }: GenericEditorProps) {
   const params = useParameterList();
 
+  const [bounds, measure] = useLayoutRect();
+  const cellWidth = Math.max(76, size + 8);
+  const fit = bounds ? Math.floor((bounds.width - 12) / (cellWidth + 20)) : columns;
+  const count = Math.max(1, Math.min(Math.floor(columns), fit));
   const rows: (typeof params)[] = [];
-  for (let i = 0; i < params.length; i += Math.max(1, columns))
-    rows.push(params.slice(i, i + Math.max(1, columns)));
+  for (let i = 0; i < params.length; i += count)
+    rows.push(params.slice(i, i + count));
 
   return (
-    <View className="flex-1 flex-col items-center justify-center gap-6 p-4">
+    <View className="flex-1 items-center overflow-y-scroll gap-5 p-4" style={skin().name === "classic" ? undefined : { backgroundColor: skin().background }} onLayout={measure}>
+      {!params.length && <Text className="text-muted text-[13]">No parameters available</Text>}
       {rows.map((row, index) => (
-        <View key={index} className="flex-row gap-7">
+        <View key={index} className="flex-row gap-5">
           {row.map((param) => (
             <GenericEditorKnob
               key={param.id}
@@ -864,22 +897,18 @@ export interface SelectProps {
   onChange: (index: number) => void;
 }
 
-const SELECT_ROW_HEIGHT = 30;
-
-/** A dropdown: the menu renders in the overlay layer, positioned under
-    the trigger via onLayout, with a click-away backdrop and a scrolling
-    option list. */
+/** A dropdown that flips above its trigger near the bottom of the editor. */
 export function Select({
   options,
   index,
   width = 160,
   label,
   disabled,
-  trackColor = "#2A2F27",
-  menuColor = "#20241F",
+  trackColor = skin().name === "classic" ? "#2A2F27" : skin().track,
+  menuColor = skin().panel,
   activeColor = themeAccent(),
-  textColor = "#d4d4d8",
-  activeTextColor = "#09090b",
+  textColor = skin().text,
+  activeTextColor = skin().onAccent,
   maxMenuHeight = 190,
   onChange,
 }: SelectProps) {
@@ -887,72 +916,50 @@ export function Select({
   const [rect, onLayout] = useLayoutRect();
   const overlay = useOverlay();
   const current = Math.min(options.length - 1, Math.max(0, index));
+  const inactive = disabled || !options.length;
+  const toggle = () => setOpen((v) => !v);
 
   useEffect(() => {
-    if (!open || rect === null) {
+    if (!open || rect === null || inactive) {
       overlay.hide();
+      if (inactive && open) setOpen(false);
       return;
     }
 
-    const menuHeight = Math.min(options.length * SELECT_ROW_HEIGHT + 8, maxMenuHeight);
-
     overlay.show(
-      <View className="absolute inset-0" onClick={() => setOpen(false)}>
-        <View
-          className="absolute rounded-lg border shadow-lg overflow-hidden"
-          style={{
-            left: rect.x,
-            top: rect.y + rect.height + 4,
-            width: rect.width,
-            backgroundColor: menuColor,
-            borderColor: "#00000066",
-          }}
-        >
-          <View className="overflow-y-scroll p-[4] gap-[2]" style={{ height: menuHeight }}>
-            {options.map((option, i) => (
-              <View
-                key={`${option}-${i}`}
-                className="px-3 py-[6] rounded cursor-pointer hover:bg-white/10"
-                style={{ backgroundColor: i === current ? activeColor : "#00000000" }}
-                onClick={() => {
-                  onChange(i);
-                  setOpen(false);
-                }}
-              >
-                <Text
-                  className="text-[12] font-medium"
-                  style={{ color: i === current ? activeTextColor : textColor }}
-                >
-                  {option}
-                </Text>
-              </View>
-            ))}
-          </View>
-        </View>
-      </View>,
+      <ChoiceMenu
+        anchor={rect} options={options} current={current}
+        onPick={(i) => { onChange(i); setOpen(false); }}
+        onClose={() => setOpen(false)}
+        maxHeight={maxMenuHeight} background={menuColor} accent={activeColor}
+        text={textColor} selectedText={activeTextColor}
+      />,
     );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, rect, options, current, menuColor, activeColor, textColor, activeTextColor, maxMenuHeight]);
+  }, [open, rect, inactive, options, current, menuColor, activeColor, textColor, activeTextColor, maxMenuHeight, onChange]);
 
   return (
     <View className="items-center gap-2">
       <View
         className={`flex-row items-center justify-between rounded-lg border px-3 py-[8] ${
-          disabled ? "opacity-40" : "cursor-pointer"
+          inactive ? "opacity-40" : "cursor-pointer hover:opacity-85"
         }`}
-        style={{ width, backgroundColor: trackColor, borderColor: "#00000055" }}
+        style={{ width, backgroundColor: trackColor, borderRadius: skin().radius, borderColor: open ? activeColor : skin().line, ...keyFace(open) }}
         onLayout={onLayout}
-        onClick={disabled ? undefined : () => setOpen((v) => !v)}
+        onClick={inactive ? undefined : toggle}
+        keyFilter="Enter| |ArrowUp|ArrowDown"
+        onKeyDown={inactive ? undefined : ({ key }) => {
+          if (key === "Enter" || key === " " || key === "ArrowDown" || key === "ArrowUp") toggle();
+        }}
       >
-        <Text className="text-[12] font-medium" style={{ color: textColor }}>
-          {options[current] ?? ""}
+        <Text className="flex-1 truncate text-[12] font-medium" style={{ color: textColor }}>
+          {options[current] ?? "No options"}
         </Text>
         <Text className="text-[9]" style={{ color: textColor, opacity: 0.7 }}>
           {open ? "▲" : "▼"}
         </Text>
       </View>
       {label !== undefined ? (
-        <Text className="text-faint text-[10] font-bold tracking-widest">{label}</Text>
+        <Text className="text-faint text-[11] font-bold tracking-wide">{label}</Text>
       ) : null}
     </View>
   );

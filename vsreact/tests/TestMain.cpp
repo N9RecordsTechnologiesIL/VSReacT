@@ -6,7 +6,14 @@ int main()
 
     juce::UnitTestRunner runner;
     runner.setAssertOnFailure (false);
-    runner.runAllTests();
+    if (juce::SystemStats::getEnvironmentVariable ("VSREACT_BENCH_ONLY", {}) == "1")
+    {
+        for (auto* test : juce::UnitTest::getAllTests())
+            if (test->getName() == "vsreact::ExampleBundles")
+                runner.runTests ({ test });
+    }
+    else
+        runner.runAllTests();
 
     int failures = 0;
 

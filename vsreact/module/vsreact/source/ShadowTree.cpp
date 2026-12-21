@@ -146,8 +146,8 @@ void ShadowTree::applyOp (const juce::var& op)
     const auto intAt = [parts] (int i) { return static_cast<int> (parts->getUnchecked (i)); };
 
     if (name == "create")            createNode (intAt (1), parts->getUnchecked (2).toString());
-    else if (name == "setProps")     setProps (intAt (1), parts->getUnchecked (2));
-    else if (name == "patchProps")   patchProps (intAt (1), parts->getUnchecked (2));
+    else if (name == "setProps")     return setProps (intAt (1), parts->getUnchecked (2));
+    else if (name == "patchProps")   return patchProps (intAt (1), parts->getUnchecked (2));
     else if (name == "appendChild")  appendChild (intAt (1), intAt (2));
     else if (name == "insertBefore") insertBefore (intAt (1), intAt (2), intAt (3));
     else if (name == "removeChild")  removeChild (intAt (1), intAt (2));
@@ -250,11 +250,46 @@ void ShadowTree::patchProps (int id, const juce::var& patch)
     applyDerivedProps (*node, patch);
 }
 
+namespace
+{
+    // Match Style::applyLayout and measureTextNode. A change to a level,
+    // colour, image, SVG path or transform needs paint but no Yoga reset.
+    bool layoutChanged (const Style& a, const Style& b, bool text)
+    {
+        static const juce::Identifier layoutKeys[] = {
+            "width", "height", "minWidth", "minHeight", "maxWidth", "maxHeight",
+            "flex", "flexBasis", "flexGrow", "flexShrink", "flexDirection", "flexWrap",
+            "justifyContent", "alignItems", "alignSelf", "position", "overflow", "display",
+            "gap", "rowGap", "columnGap", "aspectRatio", "left", "top", "right", "bottom",
+            "padding", "paddingTop", "paddingRight", "paddingBottom", "paddingLeft",
+            "margin", "marginTop", "marginRight", "marginBottom", "marginLeft"
+        };
+        static const juce::Identifier textKeys[] = {
+            "fontSize", "fontWeight", "fontFamily", "fontStyle", "textDecoration",
+            "letterSpacing", "lineHeight", "textTransform"
+        };
+        const auto changed = [&] (const juce::Identifier& key)
+        {
+            const auto* previous = a.values.getVarPointer (key);
+            const auto* current = b.values.getVarPointer (key);
+            return previous != current && (! previous || ! current || ! previous->equalsWithSameType (*current));
+        };
+        for (const auto& key : layoutKeys)
+            if (changed (key)) return true;
+        if (text)
+            for (const auto& key : textKeys)
+                if (changed (key)) return true;
+        return false;
+    }
+}
+
 void ShadowTree::applyDerivedProps (Node& node, const juce::var& incoming)
 {
     const auto& props = node.props;
 
-    node.style = Style::fromVar (props["style"]);
+    auto style = Style::fromVar (props["style"]);
+    const bool needsLayout = node.yoga != nullptr && layoutChanged (node.style, style, node.type == "text");
+    node.style = std::move (style);
     node.hoverStyle = Style::fromVar (props["hoverStyle"]);
     node.activeStyle = Style::fromVar (props["activeStyle"]);
     node.focusStyle = Style::fromVar (props["focusStyle"]);
@@ -286,15 +321,12 @@ void ShadowTree::applyDerivedProps (Node& node, const juce::var& incoming)
         }
     }
 
-    if (node.yoga != nullptr)
+    if (needsLayout)
     {
         node.style.applyLayout (node.yoga);
-
-        if (node.type == "text")
-            YGNodeMarkDirty (node.yoga);
+        markTextDirty (node);
+        layoutDirty = true;
     }
-
-    markTextDirty (node);
 
     if (onNodePropsChanged != nullptr)
         onNodePropsChanged (node);
@@ -444,6 +476,11 @@ namespace
 
 void ShadowTree::computeLayout (float width, float height)
 {
+    if (! layoutDirty && width == lastWidth && height == lastHeight)
+        return;
+
+    lastWidth = width;
+    lastHeight = height;
     YGNodeStyleSetWidth (rootNode.yoga, width);
     YGNodeStyleSetHeight (rootNode.yoga, height);
     YGNodeCalculateLayout (rootNode.yoga, width, height, YGDirectionLTR);

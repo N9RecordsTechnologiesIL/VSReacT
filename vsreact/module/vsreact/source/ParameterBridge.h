@@ -4,7 +4,10 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include <atomic>
+#include <memory>
 #include <optional>
+#include <vector>
 
 namespace vsreact
 {
@@ -24,8 +27,7 @@ namespace vsreact
       call  param:end {id}
       event param {id, value, text}
 */
-class ParameterBridge : private juce::AudioProcessorValueTreeState::Listener,
-                        private juce::AsyncUpdater
+class ParameterBridge : private juce::AsyncUpdater
 {
 public:
     explicit ParameterBridge (juce::AudioProcessorValueTreeState& state);
@@ -43,15 +45,30 @@ public:
     void flushPendingEvents() { handleUpdateNowIfNeeded(); }
 
 private:
-    void parameterChanged (const juce::String& parameterID, float newValue) override;
+    // One stable listener per parameter. No callback-side ID search, growing
+    // array or critical section shared with the message thread.
+    struct Subscription final : juce::AudioProcessorValueTreeState::Listener
+    {
+        Subscription (ParameterBridge& b, const juce::String& param) : bridge (b), id (param) {}
+
+        void parameterChanged (const juce::String&, float) override
+        {
+            // Only post for the first outstanding update. Release every
+            // change so the consumer sees the last value in a burst.
+            if (! dirty.exchange (true, std::memory_order_release))
+                bridge.triggerAsyncUpdate();
+        }
+
+        ParameterBridge& bridge;
+        const juce::String id;
+        std::atomic<bool> dirty { false };
+    };
+
     void handleAsyncUpdate() override;
 
     juce::AudioProcessorValueTreeState& apvts;
-    juce::StringArray parameterIds;
+    std::vector<std::unique_ptr<Subscription>> subscriptions;
     std::function<void (const juce::String&, const juce::var&)> sendEvent;
-
-    juce::CriticalSection dirtyLock;
-    juce::StringArray dirtyIds;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ParameterBridge)
 };

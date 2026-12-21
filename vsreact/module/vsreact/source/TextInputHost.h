@@ -44,11 +44,7 @@ public:
         editor.removeListener (this);
     }
 
-    /** Tab-focus from the RootView cycle lands on the editor itself. */
-    void focusGained (FocusChangeType) override
-    {
-        editor.grabKeyboardFocus();
-    }
+    void focusEditor() { editor.grabKeyboardFocus(); }
 
     /** Applies the node's style + props to the editor. */
     void applyNode (const Node& node)
@@ -116,6 +112,14 @@ private:
     struct FocusReportingEditor final : juce::TextEditor
     {
         std::function<void (bool)> onFocusChanged;
+
+        bool keyPressed (const juce::KeyPress& key) override
+        {
+            // Let the root cycle focus or dismiss the enclosing overlay.
+            if (key.getKeyCode() == juce::KeyPress::escapeKey || key.getKeyCode() == juce::KeyPress::tabKey)
+                return false;
+            return juce::TextEditor::keyPressed (key);
+        }
 
         void focusGained (FocusChangeType cause) override
         {

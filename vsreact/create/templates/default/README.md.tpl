@@ -14,6 +14,13 @@ cd .. && cmake -S . -B build -DJUCE_SOURCE_DIR=/path/to/JUCE
 cmake --build build --target {{TARGET}}_Standalone --config Release
 ```
 
+## Native theme
+
+This project starts in the **{{THEME}}** preset. Change the named import in
+`ui/src/main.tsx` to instrument, stealth, steel, ember, standard, ether, neon
+or blueprint. All controls share the preset. Use `configureTheme({ preset,
+colors: { accent: "#FF8040" } })` to override individual colors.
+
 ## Dev loop (hot reload)
 
 ```sh

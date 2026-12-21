@@ -4,7 +4,7 @@ import "./runtime";
 import "./bridge";
 
 /** The SDK version — stamp it on support dumps and analytics. */
-export const VERSION = "0.0.34";
+export const VERSION = "0.0.35";
 
 export { PROTOCOL_VERSION, nativeProtocol } from "./protocol";
 
@@ -42,13 +42,16 @@ export { Button } from "./button";
 export type { ButtonProps } from "./button";
 export { Bars, Waveform, useRollingBuffer, pushRolling } from "./visualizers";
 export type { BarsProps, WaveformProps } from "./visualizers";
+export { ThemePanel } from "./instruments";
 export { configureTheme, tw } from "./tw";
-export { accentColor } from "./theme";
+export { accentColor, skin } from "./theme";
+export type { ControlColors, ControlSkin, ThemeColors, ThemeName, ThemePreset } from "./theme";
 export type { Style, StyleValue, ResolvedClasses } from "./tw";
 export { registerFont, type FontSpec } from "./fonts";
 export { registerImage } from "./images";
 export { Canvas, type CanvasProps } from "./canvas";
 export { FilmStripKnob, frameForRotation } from "./filmstrip";
+export type { HardwareFinish } from "./physical";
 export type { KnobVariant } from "./knobskins";
 export { usePresets, PresetBrowser } from "./presets";
 export type { PresetInfo, PresetState, PresetBrowserProps } from "./presets";

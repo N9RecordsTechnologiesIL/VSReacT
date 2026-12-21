@@ -1,5 +1,7 @@
 #include <vsreact/vsreact.h>
 
+#include <thread>
+
 namespace
 {
     juce::Image renderTree (vsreact::ShadowTree& tree, int width, int height)
@@ -458,6 +460,44 @@ public:
             expect (events.contains ("param"));
             expectEquals (lastPayload["id"].toString(), juce::String ("gain"));
             expectWithinAbsoluteError (static_cast<float> (static_cast<double> (lastPayload["value"])), 0.8f, 1.0e-5f);
+        }
+
+        beginTest ("host automation coalesces per parameter and preserves a change during delivery");
+        {
+            auto* gain = processor.state.getParameter ("gain");
+            auto* pan = processor.state.getParameter ("pan");
+            std::vector<float> gains, pans;
+            bridge.setEventSink ([&] (const juce::String&, const juce::var& payload)
+            {
+                const auto value = (float) (double) payload["value"];
+                if (payload["id"].toString() == "gain")
+                {
+                    gains.push_back (value);
+                    if (gains.size() == 1)
+                        gain->setValueNotifyingHost (0.75f);
+                }
+                else if (payload["id"].toString() == "pan")
+                    pans.push_back (value);
+            });
+
+            std::thread host ([&]
+            {
+                for (int i = 0; i < 100; ++i)
+                    gain->setValueNotifyingHost ((float) i / 100.0f);
+                pan->setValueNotifyingHost (0.25f);
+            });
+            host.join();
+            expect (gains.empty() && pans.empty());
+            bridge.flushPendingEvents();
+            bridge.flushPendingEvents();
+            expect (gains.size() == 2 && pans.size() == 1);
+            if (gains.size() == 2 && pans.size() == 1)
+            {
+                expectWithinAbsoluteError (gains.front(), 0.99f, 1.0e-5f);
+                expectWithinAbsoluteError (gains.back(), 0.75f, 1.0e-5f);
+                expectWithinAbsoluteError (pans.front(), 0.25f, 1.0e-5f);
+            }
+            bridge.setEventSink ({});
         }
 
         beginTest ("param:list enumerates every parameter in order");

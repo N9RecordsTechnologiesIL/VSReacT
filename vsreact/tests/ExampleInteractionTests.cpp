@@ -1,4 +1,5 @@
 #include <vsreact/vsreact.h>
+#include "../examples/drums/Source/DrumPattern.h"
 
 #include <iostream>
 
@@ -35,15 +36,48 @@ public:
     {
         const juce::File examples { juce::String (VSREACT_EXAMPLES_DIR) };
 
+        beginTest ("DrumDeck retains edits across editor mounts and project state restores");
+        {
+            DrumPattern original, restored;
+            expect (original.snapshot().isVoid());
+            original.set (0, 0, false);
+            original.set (1, 13, true);
+            original.set (2, 15, true);
+            const auto firstOpen = juce::JSON::toString (original.snapshot());
+            expectEquals (juce::JSON::toString (original.snapshot()), firstOpen);
+
+            juce::XmlElement state ("PARAMS");
+            expect (! restored.restoreFrom (state));
+            original.saveTo (state);
+            const auto xml = juce::parseXML (state.toString());
+            expect (xml != nullptr && restored.restoreFrom (*xml));
+            expectEquals (juce::JSON::toString (restored.snapshot()), firstOpen);
+            expect (! restored.at (0, 0) && restored.at (1, 13) && restored.at (2, 15));
+            state.setAttribute ("drumPattern", "bad");
+            expect (! restored.restoreFrom (state));
+            expectEquals (juce::JSON::toString (restored.snapshot()), firstOpen);
+
+            for (int r = 0; r < DrumPattern::rows; ++r)
+                for (int s = 0; s < DrumPattern::steps; ++s)
+                    original.set (r, s, false);
+            original.saveTo (state);
+            expect (restored.restoreFrom (state));
+            expect (restored.snapshot().isArray() && ! restored.at (1, 13));
+        }
+
         // Points are the control centres in editor space, measured from
         // captures of the component-built UIs (pixel-scanned by each knob's
         // signature colour, then offset by the window chrome).
         const Case cases[] = {
             { "gain",    768, 512, "GAIN knob",  240.0f, 255.0f, "gain",  -80.0f },
             { "gain",    768, 512, "PAN knob",   528.0f, 255.0f, "pan",   -80.0f },
-            { "drums",   836, 470, "LEVEL knob", 621.0f, 161.0f, "level", -70.0f },
+            { "drums",   836, 470, "LEVEL knob", 762.0f, 140.0f, "level", -70.0f },
             { "channel", 768, 512, "COMP knob",  528.0f, 137.0f, "comp",  -60.0f },
-            { "delay",   793, 496, "TIME knob",  126.0f, 313.0f, "time",  -60.0f },
+            { "delay",   793, 496, "TIME knob",  131.0f, 289.0f, "time",  -60.0f },
+            { "synth", 560, 430, "CUTOFF knob", 373.0f, 125.0f, "cutoff", -60.0f },
+            { "synth", 560, 430, "LEVEL knob", 499.0f, 294.0f, "level", -60.0f },
+            { "magenta-realtime-3", 760, 520, "MIX knob", 76.0f, 359.0f, "mix", -60.0f },
+            { "magenta-realtime-3", 760, 520, "TOP K knob", 666.0f, 359.0f, "topK", -60.0f },
             // compressor is stock components, so these are flexbox positions
             // rather than plate coords: the knob row is justify-between, first
             // centre at x=60 and last at x=657, all at y=337.
@@ -75,6 +109,8 @@ private:
 
         // Every native call, in order — the assertions read this back.
         juce::StringArray callLog;
+        DrumPattern drums;
+        drums.set (0, 0, false);
 
         vsreact::JsRuntime::Callbacks cbs;
         cbs.onError = [&] (const juce::String& m, const juce::String&) { error = m; };
@@ -91,6 +127,17 @@ private:
         cbs.onNativeCall = [&] (const juce::String& call, const juce::var& args) -> juce::var
         {
             const auto id = args.getProperty ("id", "").toString();
+
+            if (call.startsWith ("drums:"))
+            {
+                callLog.add (call);
+                if (call == "drums:getPattern") return drums.snapshot();
+                if (call == "drums:cell")
+                    drums.set (int (args["row"]), int (args["step"]), bool (args["on"]));
+                if (call == "drums:pattern")
+                    return drums.setRows (args["rows"]);
+                return true;
+            }
 
             if (call.startsWith ("param:"))
                 callLog.add (call + " " + id
@@ -127,6 +174,30 @@ private:
         }
 
         tree.computeLayout ((float) c.editorW, (float) c.editorH);
+
+        if (juce::String (c.example) == "drums")
+        {
+            // Reopen with the first kick explicitly off. The UI must display
+            // that pattern and send ON when the user clicks the first pad.
+            expect (callLog.contains ("drums:getPattern") && ! callLog.contains ("drums:pattern"));
+            const auto click = [&] (float x, float y)
+            {
+                auto* node = vsreact::hitTest (*tree.root(), { x, y });
+                while (node != nullptr && ! node->listeners.contains ("click"))
+                    node = node->parent;
+                if (node == nullptr) return false;
+                auto* event = new juce::DynamicObject();
+                event->setProperty ("kind", "event");
+                event->setProperty ("nodeId", node->id);
+                event->setProperty ("type", "click");
+                js.dispatch (juce::var (event));
+                tree.computeLayout ((float) c.editorW, (float) c.editorH);
+                return true;
+            };
+            expect (click (113, 254) && drums.at (0, 0));
+            expect (click (580, 405) && ! drums.at (0, 0)); // Undo
+            expect (error.isEmpty(), error);
+        }
 
         // ── hit test, exactly as RootView::mouseDown does ──
         const juce::Point<float> press { c.x, c.y };

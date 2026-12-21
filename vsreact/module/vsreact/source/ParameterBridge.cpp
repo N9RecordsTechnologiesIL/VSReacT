@@ -27,25 +27,28 @@ ParameterBridge::ParameterBridge (juce::AudioProcessorValueTreeState& state)
     for (auto* parameter : apvts.processor.getParameters())
         if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*> (parameter))
             if (ranged->getParameterID().isNotEmpty())
-                parameterIds.add (ranged->getParameterID());
+                subscriptions.push_back (std::make_unique<Subscription> (*this, ranged->getParameterID()));
 
-    for (const auto& id : parameterIds)
-        apvts.addParameterListener (id, this);
+    for (const auto& slot : subscriptions)
+        apvts.addParameterListener (slot->id, slot.get());
 }
 
 ParameterBridge::~ParameterBridge()
 {
-    cancelPendingUpdate();
+    // Detach producers before cancelling the final queued delivery.
+    for (const auto& slot : subscriptions)
+        apvts.removeParameterListener (slot->id, slot.get());
 
-    for (const auto& id : parameterIds)
-        apvts.removeParameterListener (id, this);
+    cancelPendingUpdate();
 }
 
 void ParameterBridge::attach (RootView& root)
 {
-    sendEvent = [&root] (const juce::String& name, const juce::var& payload)
+    sendEvent = [target = juce::Component::SafePointer<RootView> (&root)]
+                (const juce::String& name, const juce::var& payload)
     {
-        root.sendNativeEvent (name, payload);
+        if (target != nullptr)
+            target->sendNativeEvent (name, payload);
     };
 }
 
@@ -64,11 +67,11 @@ std::optional<juce::var> ParameterBridge::handleNativeCall (const juce::String& 
     {
         juce::Array<juce::var> list;
 
-        for (const auto& id : parameterIds)
-            if (auto* parameter = apvts.getParameter (id))
+        for (const auto& slot : subscriptions)
+            if (auto* parameter = apvts.getParameter (slot->id))
             {
                 auto* entry = new juce::DynamicObject();
-                entry->setProperty ("id", id);
+                entry->setProperty ("id", slot->id);
                 entry->setProperty ("name", parameter->getName (64));
                 entry->setProperty ("label", parameter->getLabel());
                 entry->setProperty ("value", parameter->getValue());
@@ -126,34 +129,21 @@ std::optional<juce::var> ParameterBridge::handleNativeCall (const juce::String& 
     return std::nullopt;
 }
 
-void ParameterBridge::parameterChanged (const juce::String& parameterID, float)
-{
-    {
-        const juce::ScopedLock lock (dirtyLock);
-        dirtyIds.addIfNotAlreadyThere (parameterID);
-    }
-
-    triggerAsyncUpdate();
-}
-
 void ParameterBridge::handleAsyncUpdate()
 {
-    juce::StringArray changed;
-
+    for (const auto& slot : subscriptions)
     {
-        const juce::ScopedLock lock (dirtyLock);
-        changed.swapWith (dirtyIds);
-    }
+        // Clear before invoking JS. An edit racing this exchange either
+        // belongs to this delivery or posts a new one for the next turn.
+        if (! slot->dirty.load (std::memory_order_acquire)
+            || ! slot->dirty.exchange (false, std::memory_order_acquire)
+            || sendEvent == nullptr)
+            continue;
 
-    if (sendEvent == nullptr)
-        return;
-
-    for (const auto& id : changed)
-    {
-        if (auto* parameter = apvts.getParameter (id))
+        if (auto* parameter = apvts.getParameter (slot->id))
         {
             auto* payload = new juce::DynamicObject();
-            payload->setProperty ("id", id);
+            payload->setProperty ("id", slot->id);
             payload->setProperty ("value", parameter->getValue());
             payload->setProperty ("text", parameter->getCurrentValueAsText());
             sendEvent ("param", juce::var (payload));

@@ -55,8 +55,11 @@ export async function buildExampleUi(uiDir: string, opts: BuildExampleUiOptions 
   const result = await Bun.build({
     entrypoints: [join(uiDir, "src/main.tsx")],
     target: "browser",
+    // Resolve the workspace packages' source exports, even when an older
+    // dist/ exists from a prior release build.
+    conditions: ["bun"],
     format: "iife",
-    minify: false,
+    minify: true,
     sourcemap: "external",
     define: {
       "process.env.NODE_ENV": '"production"',

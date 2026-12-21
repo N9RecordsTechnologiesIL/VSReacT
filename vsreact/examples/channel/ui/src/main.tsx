@@ -1,3 +1,4 @@
+import { steel } from "@vsreact/core/themes";
 // CleanStrip, rebuilt from stock components in its own studio voice:
 // cream-on-black, a live EQCurve with draggable band handles where the art
 // had a painted response, steel knobs for the bands and the compressor, LED
@@ -5,13 +6,13 @@
 // output trim. The plate is gone; the registered CleanStrip Narrow face
 // still sets every readout.
 
-import { memo, useState } from "react";
 import {
   render,
   configureTheme,
   registerFont,
   EQCurve,
   Knob,
+  Button,
   Disclosure,
   Meter,
   Text,
@@ -31,16 +32,20 @@ const FONT = "CleanStrip Narrow";
 
 registerFont({ family: FONT, src: assets["narrow.otf"] });
 
-configureTheme({
+configureTheme({ preset: steel,
   colors: {
     background: "#0B0B09",
     panel: "#12110E",
     well: "#080807",
     line: "#2B2920",
     accent: CREAM,
+    onAccent: "#211D12",
+    track: "#4C483A",
+    grid: "#353125",
+    readout: GOLD,
     text: CREAM,
-    muted: "#9A9074",
-    faint: "#5F5944",
+    muted: "#C8BD9F",
+    faint: "#ADA58F",
   },
 });
 
@@ -56,7 +61,6 @@ function BandKnob({ p, label, readout }: { p: ParameterHandle; label: string; re
       </Text>
       <View className="relative">
         <Knob
-          variant="steel"
           value={p.value}
           size={64}
           defaultValue={p.defaultValue}
@@ -64,55 +68,41 @@ function BandKnob({ p, label, readout }: { p: ParameterHandle; label: string; re
           onBegin={p.begin}
           onEnd={p.end}
         />
-        <Text className="absolute text-faint text-[9]" style={{ left: -20, bottom: 2 }}>
+        <Text className="absolute text-faint text-[10]" style={{ left: -20, bottom: 2 }}>
           -12 dB
         </Text>
-        <Text className="absolute text-faint text-[9]" style={{ right: -22, bottom: 2 }}>
+        <Text className="absolute text-faint text-[10]" style={{ right: -22, bottom: 2 }}>
           +12 dB
         </Text>
       </View>
-      <Text className="text-[12]" style={{ fontFamily: FONT, color: GOLD }}>
+      <Text className="text-[14]" style={{ fontFamily: FONT, color: GOLD }}>
         {readout}
       </Text>
     </View>
   );
 }
 
-/** GR + stereo output, on the 30Hz native feed. Lives in a leaf so a meter
-    tick never re-renders the EQ or the knobs. */
-const MeterBank = memo(function MeterBank({ gr, out }: { gr: number; out: number }) {
+/** The native feed reports the input peak, gain reduction and output peak. */
+function LiveMeters() {
+  const levels = useNativeValue("meters", { in: 0, gr: 0, out: 0 });
+  const dB = (v: number) => Math.max(-60, 20 * Math.log10(Math.max(v, 0.001)));
   return (
-    <View className="flex-row gap-5 items-end">
-      <View className="items-center gap-1">
-        <Text className="text-faint text-[9] font-bold tracking-widest">GR</Text>
-        <Meter value={Math.min(1, gr / 18)} length={150} thickness={11} reverse color="#FFD46D" />
-      </View>
-      <View className="items-center gap-1">
-        <Text className="text-faint text-[9] font-bold tracking-widest">OUTPUT</Text>
-        <View className="flex-row gap-2">
-          <Meter value={out} length={150} thickness={11} color="#45EAA8" hotColor="#25DCE6" hotFrom={0.75} />
-          <Meter value={out} length={150} thickness={11} color="#45EAA8" hotColor="#25DCE6" hotFrom={0.75} />
-        </View>
-        <View className="flex-row gap-3">
-          <Text className="text-faint text-[9]">L</Text>
-          <Text className="text-faint text-[9]">R</Text>
-        </View>
-      </View>
-    </View>
-  );
-});
-
-function LiveMeters({ powered }: { powered: boolean }) {
-  const raw = useNativeValue("meters", { in: 0, gr: 0, out: 0 });
-  return <MeterBank gr={powered ? raw.gr : 0} out={powered ? Math.min(1, raw.out) : 0} />;
-}
-
-function PowerGlyph({ on, onClick }: { on: boolean; onClick: () => void }) {
-  const color = on ? CREAM : "#565247";
-  return (
-    <View className="w-[24] h-[24] items-center justify-center cursor-pointer" onClick={onClick}>
-      <View className="w-[15] h-[15] rounded-full border-2" style={{ borderColor: color }} />
-      <View className="absolute w-[3] h-[7]" style={{ top: 2, backgroundColor: color }} />
+    <View className="flex-row gap-2">
+      {(["in", "gr", "out"] as const).map((key) => {
+        const reduction = key === "gr";
+        const db = reduction ? -levels.gr : dB(levels[key]);
+        return (
+          <View key={key} className="items-center gap-2 w-[42]">
+            <Text className="text-muted text-[11] font-bold tracking-wide">{key.toUpperCase()}</Text>
+            <Meter
+              value={reduction ? -db / 18 : (db + 60) / 60} length={120} thickness={13}
+              reverse={reduction} color={reduction ? GOLD : "#45EAA8"} trackColor="#282821"
+              hotColor="#FF7948" hotFrom={reduction ? 1 : 0.95}
+            />
+            <Text className="text-text text-[13]" style={{ fontFamily: FONT }}>{db <= -60 ? "−∞" : db.toFixed(1)}</Text>
+          </View>
+        );
+      })}
     </View>
   );
 }
@@ -124,7 +114,13 @@ function App() {
   const highFreq = useParameter("high_freq");
   const comp = useParameter("comp");
   const outGain = useParameter("out_gain");
-  const [powered, setPowered] = useState(true);
+  const resetEQ = () => {
+    for (const p of [low, mid, high, highFreq]) {
+      p.begin();
+      p.set(p.defaultValue);
+      p.end();
+    }
+  };
 
   // The same bands the DSP runs: shelves at fixed corners, the high shelf's
   // corner riding the high_freq parameter. Handle drags write straight back.
@@ -136,41 +132,41 @@ function App() {
   const gains = [low, mid, high];
 
   return (
-    <View className="w-full h-full bg-background px-6 py-3 gap-2" style={{ opacity: powered ? 1 : 0.99 }}>
+    <View className="w-full h-full bg-background px-6 py-3 gap-2">
       {/* header */}
       <View className="flex-row items-end justify-between">
         <View>
           <Text className="text-text text-[22] font-bold" style={{ letterSpacing: 6 }}>
             CLEANSTRIP
           </Text>
-          <Text className="text-faint text-[9] font-bold" style={{ letterSpacing: 4 }}>
+          <Text className="text-faint text-[10] font-bold" style={{ letterSpacing: 4 }}>
             CHANNEL STRIP
           </Text>
         </View>
         <View className="flex-row items-center gap-3">
-          <Text className="text-faint text-[10] font-bold" style={{ letterSpacing: 3 }}>
-            CLEAN SIGNAL PATH
-          </Text>
-          <PowerGlyph on={powered} onClick={() => setPowered((v) => !v)} />
+          <Text className="text-muted text-[13]">Drag any band to adjust gain</Text>
+          <Button variant="outline" label="Reset EQ" size="sm" onClick={resetEQ} />
         </View>
       </View>
 
       {/* EQ display + comp/meters */}
-      <View className="flex-row gap-5" style={{ opacity: powered ? 1 : 0.35 }}>
+      <View className="flex-row gap-5">
         <View className="rounded-[6] border border-line bg-well p-2">
           <EQCurve
             bands={bands}
             width={420}
             height={160}
             dbRange={14}
-            color={CREAM}
+            columns={96}
+            color="#DBBA6F88"
+            trackColor="#151510"
             handleColor={GOLD}
             onChange={(i, band) => {
               gains[i].set(naturalToNormalized(band.gainDb ?? 0, gains[i]));
               if (i === 2) highFreq.set(naturalToNormalized(band.freq, highFreq));
             }}
-            onBegin={(i) => gains[i].begin()}
-            onEnd={(i) => gains[i].end()}
+            onBegin={(i) => { gains[i].begin(); if (i === 2) highFreq.begin(); }}
+            onEnd={(i) => { if (i === 2) highFreq.end(); gains[i].end(); }}
           />
         </View>
 
@@ -181,7 +177,6 @@ function App() {
             </Text>
             <View className="relative">
               <Knob
-                variant="steel"
                 value={comp.value}
                 size={96}
                 defaultValue={comp.defaultValue}
@@ -196,29 +191,28 @@ function App() {
                 1
               </Text>
             </View>
-            <Text className="text-[13]" style={{ fontFamily: FONT, color: GOLD }}>
+            <Text className="text-[15]" style={{ fontFamily: FONT, color: GOLD }}>
               {comp.value.toFixed(2)}
             </Text>
           </View>
 
-          <LiveMeters powered={powered} />
+          <LiveMeters />
         </View>
       </View>
 
       {/* band knobs */}
       <View
         className="flex-row justify-between rounded-[6] border border-line bg-panel px-10 py-2"
-        style={{ opacity: powered ? 1 : 0.35 }}
+
       >
         <BandKnob p={low} label="LOW" readout={`${formatDbText(db(low))} · 200 Hz`} />
         <BandKnob p={mid} label="MID" readout={`${formatDbText(db(mid))} · 1.2 kHz`} />
         <BandKnob p={high} label="HIGH" readout={`${formatDbText(db(high))} · ${formatHz(normalizedToNatural(highFreq.value, highFreq))}`} />
         <View className="items-center gap-1">
           <Text className="text-muted text-[11] font-bold" style={{ letterSpacing: 2 }}>
-            FREQ
+            HIGH FREQ
           </Text>
           <Knob
-            variant="steel"
             value={highFreq.value}
             size={64}
             defaultValue={highFreq.defaultValue}
@@ -226,17 +220,23 @@ function App() {
             onBegin={highFreq.begin}
             onEnd={highFreq.end}
           />
-          <Text className="text-[12]" style={{ fontFamily: FONT, color: GOLD }}>
+          <Text className="text-[14]" style={{ fontFamily: FONT, color: GOLD }}>
             {formatHz(normalizedToNatural(highFreq.value, highFreq))}
           </Text>
         </View>
       </View>
 
       {/* the fold */}
-      <View className="items-center" style={{ opacity: powered ? 1 : 0.35 }}>
-        <Disclosure title="ADVANCED" defaultOpen width={696} textColor="#9A9074" accentColor={CREAM}>
-          <View className="items-center py-1">
-            <BandKnob p={outGain} label="OUTPUT GAIN" readout={formatDbText(db(outGain))} />
+      <View className="items-center">
+        <Disclosure title="OUTPUT TRIM" defaultOpen width={704} textColor={CREAM} accentColor={GOLD}>
+          <View className="flex-row items-center justify-between px-5 bg-panel border border-line rounded-lg h-[92]">
+            <View className="gap-2">
+              <Text className="text-text text-[17] font-bold">Output gain</Text>
+              <Text className="text-muted text-[13]">Match the level after EQ and compression.</Text>
+            </View>
+            <Text className="text-[23]" style={{ fontFamily: FONT, color: GOLD }}>{formatDbText(db(outGain))}</Text>
+            <Knob value={outGain.value} size={78} defaultValue={outGain.defaultValue}
+              onChange={outGain.set} onBegin={outGain.begin} onEnd={outGain.end} />
           </View>
         </Disclosure>
       </View>

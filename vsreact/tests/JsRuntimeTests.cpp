@@ -244,6 +244,25 @@ public:
             expectEquals (scheduler.numPending(), 0);
         }
 
+        beginTest ("timers may cancel due siblings and reset across hot reload");
+        {
+            vsreact::Scheduler scheduler;
+            std::vector<int> fired;
+            scheduler.onFire = [&] (int id)
+            {
+                fired.push_back (id);
+                scheduler.clearTimer (2);
+            };
+            scheduler.setTimer (1, 0);
+            scheduler.setTimer (2, 0);
+            scheduler.setTimer (3, 60000);
+            scheduler.checkNow();
+            expect (fired == std::vector<int> { 1 });
+            expectEquals (scheduler.numPending(), 1);
+            scheduler.clear();
+            expectEquals (scheduler.numPending(), 0);
+        }
+
         beginTest ("onFire may re-arm timers");
         {
             vsreact::Scheduler scheduler;

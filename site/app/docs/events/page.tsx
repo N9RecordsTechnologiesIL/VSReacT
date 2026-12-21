@@ -111,36 +111,42 @@ export default function Page() {
 
       <h2 id="keyboard">Keyboard &amp; focus (since 0.0.20)</h2>
       <p>
-        Declaring <code>onKeyDown</code> (or <code>onFocus</code>/<code>onBlur</code>, or
-        a <code>focus:</code> style variant) makes a View <strong>focusable</strong>:
-        clicking it focuses it, <kbd>Tab</kbd>/<kbd>Shift-Tab</kbd> cycle focusables in
-        tree order, clicking empty space blurs. Keys arrive with web{' '}
-        <code>KeyboardEvent.key</code> names (<code>&quot;ArrowUp&quot;</code>,{' '}
-        <code>&quot;Enter&quot;</code>, <code>&quot;Escape&quot;</code>,{' '}
-        <code>&quot; &quot;</code>, <code>&quot;a&quot;</code>) plus{' '}
-        <code>shift/ctrl/alt/meta</code> flags. Unhandled keys fall through to the host.
+        A <code>View</code> with <code>onKeyDown</code>, <code>onKeyUp</code>,{' '}
+        <code>onFocus</code>, <code>onBlur</code> or a <code>focus:</code> style joins the Tab
+        order. Press <kbd>Tab</kbd> or <kbd>Shift+Tab</kbd> to move between controls.
+        Keyboard focus shows a ring and scrolls the control into view. Text inputs join
+        the same cycle. A menu or dialog keeps focus inside until you dismiss it.
       </p>
-      <Code title="arrow keys nudge, exactly like the web version">{`<View
-  className="cursor-pointer focus:border-lime-400 focus:border-2 rounded-lg"
-  onKeyDown={(e) => {
-    if (e.key === "ArrowUp") onChange(clamp01(value + (e.shift ? 0.001 : 0.01)));
-    if (e.key === "ArrowDown") onChange(clamp01(value - (e.shift ? 0.001 : 0.01)));
+      <ul>
+        <li>Adjust a knob or slider with the arrow keys. Hold <kbd>Shift</kbd> for fine steps.
+          <kbd>PageUp</kbd> and <kbd>PageDown</kbd> move by 10%. <kbd>Home</kbd> and
+          <kbd>End</kbd> jump to the limits. Press <kbd>0</kbd> to reset a knob with a default value.</li>
+        <li>Activate a button or toggle with <kbd>Enter</kbd> or <kbd>Space</kbd>.
+          Arrow keys move through grouped choices. In a menu, confirm with <kbd>Enter</kbd>
+          or cancel with <kbd>Escape</kbd>.</li>
+        <li>Move between sequencer cells with the arrows and press <kbd>Space</kbd> to toggle a step.
+          On the piano, hold <kbd>Space</kbd> to play the selected note.</li>
+      </ul>
+      <p>
+        Custom controls receive web key names in <code>event.key</code> and modifier flags
+        in <code>shift</code>, <code>ctrl</code>, <code>alt</code> and <code>meta</code>.
+        Use <code>keyFilter</code> to list the keys a control handles. Other keys and shortcuts
+        with Ctrl, Alt or Command pass through to the host. The <code>sliderKeyTarget</code>
+        helper calculates normalized values for range controls.
+      </p>
+      <Code title="Adjust a value without capturing host shortcuts">{`<View
+  className="cursor-pointer rounded-lg focus:border-lime-400"
+  keyFilter="ArrowUp|ArrowDown|Home|End"
+  onKeyDown={(event) => {
+    const next = sliderKeyTarget(value, event);
+    if (next !== null) onChange(next);
   }}
 />`}</Code>
       <p>
-        The built-in <code>Knob</code>, <code>Slider</code>, <code>Toggle</code>, and{' '}
-        <code>XYPad</code> (and their <code>Param*</code> twins) are keyboard-accessible
-        out of the box — arrows ±1% (<kbd>Shift</kbd> = ±0.1% fine),{' '}
-        <kbd>PageUp/Down</kbd> ±10%, <kbd>Home/End</kbd> to the stops, and{' '}
-        <kbd>Enter</kbd>/<kbd>Space</kbd> flips a Toggle — the{' '}
-        <code>sliderKeyTarget</code> helper is exported if you want the same model on a
-        custom control. Focus is invisible by default; opt into a ring with a{' '}
-        <code>focus:</code> variant. <code>onKeyUp</code> (since 0.0.22) fires when a key
-        the node saw go down is released — key-repeat arrives as repeated{' '}
-        <code>onKeyDown</code>s, exactly like the web. <code>TextInput</code> joins the
-        Tab order too (since 0.0.23): Tab into it types, Tab leaves it and continues the
-        cycle. And <code>pointer-events-none</code> makes a decorative overlay
-        click-through — the node and its whole subtree stop receiving input.
+        Holding a key can repeat <code>onKeyDown</code>. Use <code>onKeyUp</code> to handle
+        release and <code>onBlur</code> to stop any held notes when focus leaves.
+        For decorative elements, <code>pointer-events-none</code> passes pointer events
+        through the entire subtree.
       </p>
 
       <h2 id="scroll">Scroll containers</h2>

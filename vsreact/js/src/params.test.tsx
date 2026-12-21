@@ -47,6 +47,25 @@ describe("useParameter hardening", () => {
     expect(handle!.text).toBe("320 ms");
   });
 
+  test("reusing a control refreshes the displayed value, metadata and reset target", async () => {
+    render(<Probe id="time" />);
+    const previous = handle!;
+    paramGetResult = { value: 0.3, text: "30%", name: "Mix", label: "%", defaultValue: 0.4, min: 0, max: 100 };
+    render(<Probe id="mix" />);
+    await settle();
+    expect(handle!.value).toBe(0.3);
+    expect(handle!.name).toBe("Mix");
+    expect(handle!.text).toBe("30%");
+    expect(handle!.defaultValue).toBe(0.4);
+    expect(handle!.max).toBe(100);
+    dispatch({ kind: "native", name: "param", payload: { id: "time", value: 1 } });
+    previous.set(0.2);
+    expect(handle!.value).toBe(0.3);
+    handle!.set(0.6);
+    expect(nativeCalls.at(-1)?.args).toEqual({ id: "mix", value: 0.6 });
+    expect(nativeCalls.filter((c) => c.name === "param:get")).toHaveLength(2);
+  });
+
   test("event with missing text keeps the previous text", async () => {
     render(<Probe id="time" />);
     await settle();

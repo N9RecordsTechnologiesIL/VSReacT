@@ -32,6 +32,7 @@ endif()
 set(VSREACT_GIT_TAG "{{VSREACT_TAG}}" CACHE STRING "VSReacT release tag")
 set(VSREACT_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 
+{{LOCAL_SDK}}
 FetchContent_Declare(vsreact
     GIT_REPOSITORY https://github.com/N9RecordsTechnologiesIL/VSReacT.git
     GIT_TAG        ${VSREACT_GIT_TAG}

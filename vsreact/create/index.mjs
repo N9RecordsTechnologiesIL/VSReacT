@@ -19,9 +19,11 @@ const TEMPLATES = path.join(path.dirname(fileURLToPath(import.meta.url)), "templ
 // must move together: the module speaks a protocol level the bundle checks at
 // startup. `^0.0.x` is an exact pin under semver, which is what we want here.
 // scaffold.test.ts fails if these drift from the packages in this repo.
-const VSREACT_TAG = "v0.0.34";
-const CORE_RANGE = "^0.0.34";
+const VSREACT_TAG = "v0.0.35";
+const CORE_RANGE = "^0.0.35";
 const POSTHOG_RANGE = "^0.0.6";
+
+const THEMES = ["instrument", "stealth", "steel", "ember", "standard", "ether", "neon", "blueprint"];
 
 const HELP = `create-vsreact — a native JUCE VST whose UI is React.
 
@@ -34,6 +36,9 @@ Options:
   --company <name>       Company name        (default: "My Company")
   --mfr-code <XXXX>      4-char manufacturer code
   --plugin-code <XXXX>   4-char plugin code
+  --theme <name>         Native preset (default instrument)
+                         ${THEMES.join(", ")}
+  --local-sdk            Use the SDK in this source checkout
   --posthog              Wire @vsreact/posthog analytics (placeholder key)
   --yes                  Accept all defaults, no prompts
   --help                 This message
@@ -74,6 +79,11 @@ function parseArgs(argv) {
     if (arg === "--posthog") options.posthog = true;
     else if (arg === "--yes" || arg === "-y") options.yes = true;
     else if (arg === "--help" || arg === "-h") options.help = true;
+    else if (arg === "--theme") {
+      options.theme = argv[++i]?.toLowerCase();
+      if (!THEMES.includes(options.theme)) throw new Error("Choose a valid theme from " + THEMES.join(", "));
+    }
+    else if (arg === "--local-sdk") options.local = true;
     else if (arg === "--name") options.name = argv[++i];
     else if (arg === "--company") options.company = argv[++i];
     else if (arg === "--mfr-code") options.mfrCode = argv[++i];
@@ -88,6 +98,29 @@ async function prompt(rl, question, fallback) {
   return answer === "" ? fallback : answer;
 }
 
+// Give local projects a clean package without workspace links, build tools or tests.
+// Bun on Windows can fail to copy a file: dependency containing node_modules junctions.
+async function stageSdk(checkout, target, folder, name) {
+  const source = path.join(checkout, folder);
+  const destination = path.join(target, "ui/vendor", name);
+  const manifest = JSON.parse(await readFile(path.join(source, "package.json"), "utf8"));
+  const built = !!(await stat(path.join(source, "dist/index.d.ts")).catch(() => null));
+  await cp(path.join(source, "src"), path.join(destination, "src"), {
+    recursive: true,
+    filter: file => path.basename(file) !== "tools" && !/\.test\.tsx?$/.test(file),
+  });
+  if (built) await cp(path.join(source, "dist"), path.join(destination, "dist"), { recursive: true });
+  else {
+    manifest.main = manifest.types = "./src/index.ts";
+    for (const entry of Object.values(manifest.exports)) entry.default = entry.types = entry.import = entry.bun;
+    if (name === "core") manifest.dependencies["@types/react-reconciler"] = manifest.devDependencies["@types/react-reconciler"];
+  }
+  delete manifest.scripts;
+  delete manifest.devDependencies;
+  delete manifest.files;
+  await writeFile(path.join(destination, "package.json"), JSON.stringify(manifest, null, 2) + "\n");
+}
+
 async function main() {
   const { options, positional } = parseArgs(process.argv.slice(2));
 
@@ -95,6 +128,10 @@ async function main() {
     console.log(HELP);
     return;
   }
+
+  const checkout = path.resolve(TEMPLATES, "../..");
+  if (options.local && !(await stat(path.join(checkout, "js/src/themes.ts")).catch(() => null)))
+    throw new Error("--local-sdk requires running vsreact/create/index.mjs from the source checkout.");
 
   let directory = positional[0];
   const interactive = !options.yes && process.stdin.isTTY;
@@ -151,9 +188,13 @@ async function main() {
     TARGET_UPPER: targetName.toUpperCase(),
     SLUG: slug,
     BUNDLE_ID: `com.${bundleSegment(company, "company")}.${bundleSegment(productName, "plugin")}`,
+    THEME: options.theme ?? "instrument",
     VSREACT_TAG,
-    CORE_RANGE,
-    POSTHOG_RANGE,
+    CORE_RANGE: options.local ? "file:./vendor/core" : CORE_RANGE,
+    POSTHOG_RANGE: options.local ? "file:./vendor/posthog" : POSTHOG_RANGE,
+    LOCAL_SDK: options.local
+      ? 'set(FETCHCONTENT_SOURCE_DIR_VSREACT [=[' + path.dirname(checkout).replaceAll("\\", "/") + ']=])'
+      : "",
   };
 
   await mkdir(target, { recursive: true });
@@ -179,6 +220,10 @@ async function main() {
     }
   };
   await render(target);
+  if (options.local) {
+    await stageSdk(checkout, target, "js", "core");
+    if (posthog) await stageSdk(checkout, target, "js-posthog", "posthog");
+  }
 
   console.log(`  ${productName} scaffolded into ${directory}/\n`);
   console.log("Next steps:");

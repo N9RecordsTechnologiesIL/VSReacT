@@ -18,11 +18,48 @@ public:
     {
         const juce::File examples { juce::String (VSREACT_EXAMPLES_DIR) };
 
-        for (const auto* name : { "gain", "drums", "channel", "delay", "compressor" })
-        {
-            beginTest (juce::String ("bundle evaluates: ") + name);
+        // Use real editor bounds. The compressor also supports resizing.
+        struct Panel { const char* exampleName; int width, height; };
+        const Panel panels[] = {
+            { "gain", 768, 512 }, { "drums", 836, 470 }, { "channel", 768, 512 },
+            { "delay", 793, 496 }, { "compressor", 720, 420 }, { "compressor", 600, 360 },
+            { "synth", 560, 430 }, { "magenta-realtime-3", 760, 520 },
+        };
+        const auto snapshots = juce::SystemStats::getEnvironmentVariable ("VSREACT_SNAPSHOT_DIR", {});
 
-            const auto bundle = examples.getChildFile (name).getChildFile ("ui/build/main.js");
+        // Optional sample parameter snapshots from the host, keyed by example and id.
+        const auto fixtures = snapshots.isEmpty() ? juce::var()
+            : juce::JSON::parse (juce::File (snapshots).getChildFile ("parameters.json"));
+
+        beginTest ("Error overlay keeps the full trace accessible at small sizes");
+        {
+            vsreact::ErrorOverlay overlay;
+            overlay.setBounds (0, 0, 360, 196);
+            const auto stack = juce::String::repeatedString ("    at render (src/main.tsx:42)\n", 40);
+            overlay.show ("ReferenceError: missing parameter", stack);
+            auto* details = dynamic_cast<juce::TextEditor*> (overlay.getChildComponent (0));
+            expect (details != nullptr && details->isReadOnly() && details->getText().endsWith (stack));
+            expect (details != nullptr && details->getCaretRectangle().getY() >= 0);
+            expect (details != nullptr && ! overlay.getChildComponent (1)->getBounds().intersects (details->getBounds()));
+
+            if (snapshots.isNotEmpty())
+            {
+                juce::MemoryOutputStream png;
+                const auto image = overlay.createComponentSnapshot (overlay.getLocalBounds());
+                expect (juce::PNGImageFormat().writeImageToStream (image, png));
+                const juce::File directory (snapshots);
+                expect (directory.createDirectory().wasOk());
+                expect (directory.getChildFile ("error-360.png").replaceWithData (png.getData(), png.getDataSize()));
+            }
+        }
+
+        for (const auto& panel : panels)
+        {
+            const auto* exampleName = panel.exampleName;
+            const auto key = juce::String (exampleName) + "-" + juce::String (panel.width);
+            beginTest ("bundle evaluates: " + key);
+
+            const auto bundle = examples.getChildFile (exampleName).getChildFile ("ui/build/main.js");
 
             if (! bundle.existsAsFile())
             {
@@ -38,7 +75,7 @@ public:
             // layout and painting, which is exactly where an editor that never
             // appears goes wrong.
             vsreact::ShadowTree tree;
-            const int editorW = 900, editorH = 600;
+            const int editorW = panel.width, editorH = panel.height;
 
             vsreact::JsRuntime::Callbacks cbs;
 
@@ -63,7 +100,11 @@ public:
             cbs.onLog = [] (const juce::String&, const juce::String&) {};
             cbs.onSetTimer = [] (int, int) {};
             cbs.onClearTimer = [] (int) {};
-            cbs.onNativeCall = [] (const juce::String&, const juce::var&) { return juce::var(); };
+            cbs.onNativeCall = [&] (const juce::String& call, const juce::var& args)
+            {
+                return call == "param:get" ? fixtures.getProperty (exampleName, {}).getProperty (args["id"].toString(), {})
+                                           : juce::var();
+            };
 
             // Register fonts and images into the tree's own resources, as
             // RootView does — otherwise custom-typeface text silently falls
@@ -94,6 +135,32 @@ public:
             // slow/hanging stage is identifiable.
             const auto laidOutAt = juce::Time::getMillisecondCounterHiRes();
             tree.computeLayout ((float) editorW, (float) editorH);
+            // Give responsive panels one layout pass, as RootView does.
+            std::vector<std::pair<int, juce::Rectangle<float>>> measurements;
+            std::function<void (const vsreact::Node&)> collect = [&] (const vsreact::Node& node)
+            {
+                if (node.listeners.contains ("layout"))
+                    measurements.emplace_back (node.id, node.frame);
+                for (const auto* child : node.children)
+                    collect (*child);
+            };
+            collect (*tree.root());
+            for (const auto& [id, bounds] : measurements)
+            {
+                auto* rect = new juce::DynamicObject();
+                rect->setProperty ("x", bounds.getX());
+                rect->setProperty ("y", bounds.getY());
+                rect->setProperty ("width", bounds.getWidth());
+                rect->setProperty ("height", bounds.getHeight());
+                auto* message = new juce::DynamicObject();
+                message->setProperty ("kind", "event");
+                message->setProperty ("nodeId", id);
+                message->setProperty ("type", "layout");
+                message->setProperty ("payload", juce::var (rect));
+                js.dispatch (juce::var (message));
+            }
+            if (! measurements.empty())
+                tree.computeLayout ((float) editorW, (float) editorH);
             const auto layoutMs = juce::Time::getMillisecondCounterHiRes() - laidOutAt;
 
             const auto paintStart = juce::Time::getMillisecondCounterHiRes();
@@ -102,12 +169,40 @@ public:
                 // nothing to activate globally.
                 juce::Image target (juce::Image::ARGB, editorW, editorH, true,
                                     juce::SoftwareImageType());
-                juce::Graphics g (target);
-                vsreact::Painter::paint (g, *tree.root(), target);
+                {
+                    juce::Graphics g (target);
+                    vsreact::Painter::paint (g, *tree.root(), target);
+                }
+
+                // Time warm frames separately from start-up, layout and PNG encoding.
+                const auto frames = juce::jlimit (0, 500, juce::SystemStats::getEnvironmentVariable
+                    ("VSREACT_BENCH_FRAMES", {}).getIntValue());
+                if (frames > 0)
+                {
+                    const auto start = juce::Time::getMillisecondCounterHiRes();
+                    for (int i = 0; i < frames; ++i)
+                    {
+                        juce::Graphics g (target);
+                        vsreact::Painter::paint (g, *tree.root(), target);
+                    }
+                    std::cout << "FRAME " << key << " " << juce::String (
+                        (juce::Time::getMillisecondCounterHiRes() - start) / frames, 3)
+                              << " ms " << bundle.getSize() << " bytes" << std::endl;
+                }
+
+                // Opt-in visual checks, with no filesystem writes during normal CI.
+                if (snapshots.isNotEmpty())
+                {
+                    const juce::File directory (snapshots);
+                    expect (directory.createDirectory().wasOk());
+                    juce::MemoryOutputStream png;
+                    expect (juce::PNGImageFormat().writeImageToStream (target, png));
+                    expect (directory.getChildFile (key + ".png").replaceWithData (png.getData(), png.getDataSize()));
+                }
             }
             const auto paintMs = juce::Time::getMillisecondCounterHiRes() - paintStart;
 
-            std::cout << "BUNDLE " << name << ": eval=" << juce::String (evalMs, 1)
+            std::cout << "BUNDLE " << exampleName << ": eval=" << juce::String (evalMs, 1)
                       << " ms layout=" << juce::String (layoutMs, 1)
                       << " ms paint=" << juce::String (paintMs, 1)
                       << " ms, flushes=" << flushes << ", creates=" << createOps
@@ -118,9 +213,9 @@ public:
             if (error.isNotEmpty())
                 logMessage ("stack: " + errorStack);
 
-            expect (ok, juce::String (name) + ": evaluate() failed");
-            expect (error.isEmpty(), juce::String (name) + ": JS error: " + error);
-            expect (createOps > 0, juce::String (name) + ": rendered no nodes");
+            expect (ok, juce::String (exampleName) + ": evaluate() failed");
+            expect (error.isEmpty(), juce::String (exampleName) + ": JS error: " + error);
+            expect (createOps > 0, juce::String (exampleName) + ": rendered no nodes");
         }
     }
 };

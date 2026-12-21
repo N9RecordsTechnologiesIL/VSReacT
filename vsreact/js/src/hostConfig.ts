@@ -4,11 +4,13 @@
 import { DefaultEventPriority } from "react-reconciler/constants";
 import { queueOp, flushOps, setHandlers, removeHandlers, type EventHandler } from "./bridge";
 import { commitProps, releaseNode } from "./transitions";
+import { skin, type ControlSkin } from "./theme";
 import { tw, type Style } from "./tw";
 
 export interface Instance {
   id: number;
   type: string;
+  theme?: ControlSkin;
 }
 
 export type TextInstance = Instance;
@@ -28,6 +30,7 @@ const hostTypes: Record<string, string> = {
 
 const eventPropNames: Record<string, string> = {
   onClick: "click",
+  onDismiss: "dismiss",
   onDoubleClick: "dblclick",
   onWheel: "wheel",
   onMouseEnter: "mouseenter",
@@ -47,16 +50,17 @@ const eventPropNames: Record<string, string> = {
   onBlur: "blur",
 };
 
+const noHandlers = new Map<string, EventHandler>();
+
 function normalizeProps(props: Record<string, unknown>): {
   payload: Record<string, unknown>;
   handlers: Map<string, EventHandler>;
 } {
   const payload: Record<string, unknown> = {};
-  const handlers = new Map<string, EventHandler>();
-  const listeners: string[] = [];
+  let handlers: Map<string, EventHandler> | undefined;
 
   const resolved = typeof props.className === "string" ? tw(props.className) : { style: {} };
-  payload.style = { ...resolved.style, ...((props.style as Style) ?? {}) };
+  payload.style = props.style ? { ...resolved.style, ...(props.style as Style) } : resolved.style;
   if (resolved.hoverStyle) payload.hoverStyle = resolved.hoverStyle;
   if (resolved.activeStyle) payload.activeStyle = resolved.activeStyle;
   if (resolved.focusStyle) payload.focusStyle = resolved.focusStyle;
@@ -68,20 +72,23 @@ function normalizeProps(props: Record<string, unknown>): {
     const eventType = eventPropNames[key];
 
     if (eventType && typeof value === "function") {
-      handlers.set(eventType, value as EventHandler);
-      listeners.push(eventType);
+      (handlers ??= new Map()).set(eventType, value as EventHandler);
       continue;
     }
 
-    if (typeof value !== "function" && typeof value !== "object") payload[key] = value;
+    // SVG gradient descriptors are data, not React children or event handlers.
+    if ((typeof value !== "function" && typeof value !== "object") ||
+        ((key === "fill" || key === "stroke") && value && typeof value === "object"))
+      payload[key] = value;
   }
 
-  if (listeners.length > 0) payload.listeners = listeners;
+  if (handlers) payload.listeners = Array.from(handlers.keys());
 
-  return { payload, handlers };
+  return { payload, handlers: handlers ?? noHandlers };
 }
 
 function applyProps(instance: Instance, props: Record<string, unknown>): void {
+  instance.theme = skin();
   const { payload, handlers } = normalizeProps(props);
   setHandlers(instance.id, handlers);
   // The transition engine queues the op — tweened when the style asks for it.
@@ -140,7 +147,16 @@ export const hostConfig = {
 
   finalizeInitialChildren: () => false,
 
-  prepareUpdate: () => true,
+  // React handles child placement and text separately. Skip native prop work
+  // for unchanged wrappers, but refresh handlers and utilities on theme swaps.
+  prepareUpdate(instance: Instance, _type: string, prev: Record<string, unknown>, next: Record<string, unknown>) {
+    if (instance.theme !== skin()) return true;
+    for (const key in next)
+      if (key !== "children" && prev[key] !== next[key]) return true;
+    for (const key in prev)
+      if (key !== "children" && !(key in next)) return true;
+    return null;
+  },
 
   commitUpdate(
     instance: Instance,

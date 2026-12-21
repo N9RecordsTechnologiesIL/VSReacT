@@ -3,6 +3,9 @@
 
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <vsreact/vsreact.h>
+#ifdef VSREACT_SHOWCASE
+ #include "BinaryData.h"
+#endif
 
 class GainProcessor final : public juce::AudioProcessor
 {
@@ -66,7 +69,7 @@ public:
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
 
-    const juce::String getName() const override { return "VSReacT Gain"; }
+    const juce::String getName() const override { return JucePlugin_Name; }
     bool acceptsMidi() const override { return false; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
@@ -104,8 +107,12 @@ public:
           bridge (p.state)
     {
         vsreact::RootOptions options;
+       #ifdef VSREACT_SHOWCASE
+        options.bundleSource = juce::String::fromUTF8 (BinaryData::main_js, BinaryData::main_jsSize);
+       #else
         options.bundleFile = juce::File (juce::String (GAIN_EXAMPLE_BUNDLE_PATH));
         options.watchForChanges = true;
+       #endif
         options.onNativeCall = [this] (const juce::String& name, const juce::var& args) -> juce::var
         {
             if (auto handled = bridge.handleNativeCall (name, args))
@@ -117,7 +124,11 @@ public:
         root = std::make_unique<vsreact::RootView> (std::move (options));
         bridge.attach (*root);
         addAndMakeVisible (*root);
-        setSize (768, 512); // PlainGain plate aspect (1536×1024 ÷ 2)
+       #ifdef VSREACT_SHOWCASE
+        setSize (920, 608);
+       #else
+        setSize (768, 512);
+       #endif
     }
 
     void resized() override

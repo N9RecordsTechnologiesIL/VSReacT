@@ -42,8 +42,33 @@ struct Node
     // hash-keyed juce::ImageCache still dedupes across nodes).
     mutable juce::Image decodedImage;
     mutable const void* decodedSrcAddress = nullptr;
+    mutable juce::int64 decodedSrcHash = 0;
 
-    bool hovered = false, active = false, focused = false;
+    // One current path per SVG path node. A waveform changes its d every
+    // frame and must not evict every static tick ring in this or another UI.
+    struct SvgGeometry
+    {
+        juce::String data, viewBox;
+        juce::Rectangle<float> frame;
+        juce::Path path;
+    };
+    mutable std::shared_ptr<SvgGeometry> svgGeometry;
+
+    struct LabelLayout
+    {
+        LabelLayout (juce::String t, juce::Font f, juce::Colour c, int a, float w, float lh)
+            : text (std::move (t)), font (std::move (f)), colour (c), alignment (a), width (w), lineHeight (lh) {}
+
+        juce::String text;
+        juce::Font font;
+        juce::Colour colour;
+        int alignment;
+        float width, lineHeight;
+        juce::TextLayout layout;
+    };
+    mutable std::shared_ptr<LabelLayout> labelLayout;
+
+    bool hovered = false, active = false, focused = false, focusVisible = false;
     juce::Rectangle<float> frame;   // absolute (unscrolled) within the root, set by computeLayout
     float scrollY = 0.0f;           // scroll offsets for overflow:"scroll" nodes
     float scrollX = 0.0f;
@@ -59,6 +84,17 @@ struct Node
 
     /** style + the state variants that currently apply. */
     Style effectiveStyle() const;
+
+    /** Use the stored style directly when there's no state overlay. */
+    const Style& effectiveStyle (Style& scratch) const
+    {
+        if ((! hovered || hoverStyle.isEmpty()) && (! active || activeStyle.isEmpty())
+            && (! focused || focusStyle.isEmpty()))
+            return style;
+
+        scratch = effectiveStyle();
+        return scratch;
+    }
 
     /** Concatenated rawtext of all children (for text nodes). */
     juce::String textContent() const;
@@ -135,6 +171,7 @@ private:
     void markTextDirty (Node& node);
 
     Node rootNode;
+    float lastWidth = -1.0f, lastHeight = -1.0f;
     std::unordered_map<int, std::unique_ptr<Node>> nodes;
     RenderResources renderResources;
 

@@ -4,8 +4,7 @@
 // (titles, headings, keywords from nav.ts). Static-export friendly:
 // the index ships with the bundle, no server needed.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import styles from './docs.module.css'
 import { DOCS, hrefFor } from './nav'
@@ -20,7 +19,9 @@ interface Result {
 
 function buildResults(query: string): Result[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean)
-  if (words.length === 0) return []
+  if (words.length === 0) return DOCS.slice(0, 6).map((page) => ({
+    href: hrefFor(page), page: page.title, group: page.group, heading: null, score: 0,
+  }))
 
   const results: Result[] = []
 
@@ -41,11 +42,11 @@ function buildResults(query: string): Result[] {
 
     for (const [id, label] of page.headings) {
       const heading = label.toLowerCase()
+      const direct = heading.split(' / ').some((part) => part === words.join('') || 'param' + part === words.join(''))
       const headingHaystack = `${heading} ${title} ${keywords}`
-      if (!words.every((w) => headingHaystack.includes(w))) continue
-      if (!words.some((w) => heading.includes(w))) continue
+      if (!direct && (!words.every((w) => headingHaystack.includes(w)) || !words.some((w) => heading.includes(w)))) continue
 
-      const score = (words.every((w) => heading.includes(w)) ? 5 : 3) + 1
+      const score = direct ? 10 : words.every((w) => heading.includes(w)) ? 6 : 4
       results.push({
         href: `${base}#${id}`,
         page: page.title,
@@ -61,98 +62,46 @@ function buildResults(query: string): Result[] {
 
 export function Search() {
   const router = useRouter()
-  const [open, setOpen] = useState(false)
+  const dialog = useRef<HTMLDialogElement>(null)
+  const field = useRef<HTMLInputElement>(null)
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState(0)
-  const inputRef = useRef<HTMLInputElement>(null)
-  const buttonRef = useRef<HTMLButtonElement>(null)
-  const resultsRef = useRef<Result[]>([])
-  const selectedRef = useRef(0)
-
   const results = useMemo(() => buildResults(query), [query])
-  resultsRef.current = results
-  selectedRef.current = selected
 
-  const close = useCallback(() => {
-    setOpen(false)
-    setQuery('')
-    setSelected(0)
-    // hand focus back to the trigger so Ctrl+K / Enter keep working
-    buttonRef.current?.focus()
-  }, [])
+  function open() {
+    dialog.current?.showModal()
+    field.current?.focus()
+  }
 
-  const go = useCallback(
-    (href: string) => {
-      close()
-      router.push(href)
-    },
-    [close, router],
-  )
+  function go(result: Result) {
+    dialog.current?.close()
+    router.push(result.href)
+  }
 
-  // Global keys: Ctrl/⌘+K toggles; while open, Esc closes and arrows/Enter
-  // navigate even if the input lost focus (clicks can't strand the keyboard).
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
+    function shortcut(e: KeyboardEvent) {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault()
-        setOpen((v) => {
-          if (v) close()
-          return !v
-        })
-        return
-      }
-      if (!open) return
-
-      if (e.key === 'Escape') {
-        e.preventDefault()
-        close()
-      } else if (e.key === 'ArrowDown') {
-        e.preventDefault()
-        setSelected((s) => Math.min(resultsRef.current.length - 1, s + 1))
-      } else if (e.key === 'ArrowUp') {
-        e.preventDefault()
-        setSelected((s) => Math.max(0, s - 1))
-      } else if (e.key === 'Enter') {
-        const target = resultsRef.current[selectedRef.current]
-        if (target) {
-          e.preventDefault()
-          go(target.href)
-        }
-      } else if (e.key === 'Tab') {
-        e.preventDefault() // keep focus in the modal
-        inputRef.current?.focus()
+        if (dialog.current?.open) dialog.current.close()
+        else open()
       }
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [open, close, go])
-
-  // Own the focus + lock page scroll (html AND body — the sidebar has its
-  // own scroller, but nothing behind the modal should move) while open.
-  useEffect(() => {
-    if (!open) return
-    const previousBody = document.body.style.overflow
-    const previousHtml = document.documentElement.style.overflow
-    document.body.style.overflow = 'hidden'
-    document.documentElement.style.overflow = 'hidden'
-    requestAnimationFrame(() => inputRef.current?.focus())
-    return () => {
-      document.body.style.overflow = previousBody
-      document.documentElement.style.overflow = previousHtml
-    }
-  }, [open])
+    window.addEventListener('keydown', shortcut)
+    return () => window.removeEventListener('keydown', shortcut)
+  }, [])
 
   useEffect(() => {
-    setSelected(0)
-  }, [query])
+    if (dialog.current?.open)
+      document.getElementById('doc-result-' + selected)?.scrollIntoView({ block: 'nearest', behavior: 'instant' })
+  }, [selected, query])
 
   return (
     <>
       <button
-        ref={buttonRef}
+        aria-haspopup="dialog"
         type="button"
         className={styles.searchBtn}
-        onClick={() => setOpen(true)}
+        onClick={open}
         aria-label="Search the documentation (Ctrl+K)"
       >
         <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true">
@@ -163,68 +112,58 @@ export function Search() {
         <kbd>CTRL K</kbd>
       </button>
 
-      {/* Portal to <body>: the header's backdrop-filter makes it the
-          containing block for position:fixed, which would trap the
-          overlay inside the top bar — clicks outside would never reach
-          the backdrop and the page would keep scrolling underneath. */}
-      {open
-        ? createPortal(
-        <div className={styles.searchOverlay} onMouseDown={close} role="presentation">
-          <div
-            className={styles.searchModal}
-            role="dialog"
-            aria-modal="true"
-            aria-label="Search the documentation"
-            onMouseDown={(e) => e.stopPropagation()}
-          >
-            <input
-              ref={inputRef}
-              className={styles.searchInput}
-              placeholder="Search the docs… (knob, hot reload, param:list)"
-              value={query}
-              autoFocus
-              onChange={(e) => setQuery(e.target.value)}
-            />
-            <div
-              className={styles.searchList}
-              onMouseDown={(e) => e.preventDefault()} // clicking results never blurs the input
-            >
-              {results.map((result, index) => (
-                <button
-                  type="button"
-                  key={result.href}
-                  tabIndex={-1}
-                  className={`${styles.searchRow} ${index === selected ? styles.searchRowOn : ''}`}
-                  onMouseEnter={() => setSelected(index)}
-                  onClick={() => go(result.href)}
-                >
-                  <span className={styles.searchGroup}>{result.group}</span>
-                  <span className={styles.searchTitle}>
-                    {result.page}
-                    {result.heading ? <em> › {result.heading}</em> : null}
-                  </span>
-                  <span className={styles.searchEnter} aria-hidden="true">
-                    ↵
-                  </span>
-                </button>
-              ))}
-              {query && results.length === 0 ? (
-                <p className={styles.searchEmpty}>
-                  Nothing for “{query}” — try “knob”, “install”, or “hot reload”.
-                </p>
-              ) : null}
-              {!query ? (
-                <p className={styles.searchEmpty}>
-                  Type to search every page and section. ↑↓ to move, Enter to open, Esc to
-                  close.
-                </p>
-              ) : null}
-            </div>
-          </div>
-        </div>,
-          document.body,
-        )
-        : null}
+      <dialog
+        className={styles.searchModal}
+        ref={dialog}
+        aria-label="Search the documentation"
+        onClose={() => { setQuery(''); setSelected(0) }}
+        onClick={(e) => { if (e.target === e.currentTarget) dialog.current?.close() }}
+      >
+        <div className={styles.searchBar}>
+          <input
+            ref={field}
+            className={styles.searchInput}
+            placeholder="Search pages and sections"
+            aria-label="Search docs"
+            role="combobox"
+            aria-expanded="true"
+            aria-controls="doc-results"
+            aria-autocomplete="list"
+            aria-activedescendant={results.length ? 'doc-result-' + selected : undefined}
+            value={query}
+            onChange={(e) => { setQuery(e.target.value); setSelected(0) }}
+            onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing || !results.length) return
+              if (e.key === 'Enter') go(results[selected])
+              else if (e.key === 'ArrowDown') setSelected((selected + 1) % results.length)
+              else if (e.key === 'ArrowUp') setSelected((selected + results.length - 1) % results.length)
+              else return
+              e.preventDefault()
+            }}
+          />
+          <button type="button" onClick={() => dialog.current?.close()}>Close</button>
+        </div>
+        <div className={styles.searchInfo} role="status">
+          {query.trim() ? (results.length ? `${results.length} result${results.length === 1 ? '' : 's'}` : 'No matches. Try “knob” or “install”.') : 'Quick links'}
+        </div>
+        <div id="doc-results" role="listbox" aria-label="Matching pages" className={styles.searchList}>
+          {results.map((result, i) => (
+            <button key={result.href} type="button" role="option" id={'doc-result-' + i}
+              aria-selected={i === selected} tabIndex={-1}
+              className={`${styles.searchRow} ${i === selected ? styles.searchRowOn : ''}`}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => go(result)}>
+              <span className={styles.searchGroup}>{result.group}</span>
+              <span className={styles.searchTitle}>
+                {result.page}
+                {result.heading && <em> › {result.heading}</em>}
+              </span>
+              <span className={styles.searchEnter} aria-hidden="true">↵</span>
+            </button>
+          ))}
+        </div>
+        <p className={styles.searchEmpty}>↑ ↓ Navigate　 Enter Open　 Esc Close</p>
+      </dialog>
     </>
   )
 }

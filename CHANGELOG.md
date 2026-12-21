@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.0.35 — 2026-12-21
+
+- **Eight native themes for 32 control families.** Pick Instrument, Stealth,
+  Steel, Ember, Standard, Ether, Neon or Blueprint from
+  `@vsreact/core/themes`. The [component library](https://vsreact.n9records.com/components)
+  includes copyable SDK examples for every combination.
+- **Try Showcase in a host or as a standalone app.** The
+  [Showcase example](https://github.com/N9RecordsTechnologiesIL/VSReacT/tree/v0.0.35/vsreact/examples/showcase)
+  has five pages and a live theme switcher. Gain and pan support host
+  automation. Other pages demonstrate local controls and sample signals.
+- **Start a themed plugin** with `npm create vsreact@latest my-plugin -- --theme steel`.
+  The updated starter pins matching JS and C++ versions. The example
+  editors now use the same theme API.
+- **Rendering and interaction fixes.** Fine dragging, parameter gestures,
+  menus, keyboard input, SVG gradients and meter updates are more consistent.
+  Presets and drum patterns keep their state across editor changes.
+- **Lower rendering overhead.** The renderer bounds bitmap caches, avoids
+  unnecessary timer wakeups, and coalesces parameter updates. The seven
+  existing example UI bundles together fell from 7.84 MB to 2.99 MB.
+  A local Windows UI benchmark used 16% less process CPU time. Peak working
+  set rose from 63 to 64 MiB. These figures cover the test harness and UI,
+  excluding audio DSP.
+- **Magenta RealTime 3.** The native example includes a themed editor and
+  checks that the live-session patch is present before compiling the runtime.
+  Model weights are supplied separately.
+
 ## 0.0.34 — 2026-08-17
 
 - **Fixed: PostHogBridge could hang the DAW's exit.** Its destructor ran

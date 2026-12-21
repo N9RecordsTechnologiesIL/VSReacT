@@ -315,9 +315,10 @@ describe("onLayout + Select", () => {
     });
     await new Promise((r) => setTimeout(r, 0));
     dispatch({ kind: "event", nodeId: trigger[1], type: "click" });
-    await new Promise((r) => setTimeout(r, 0));
-
-    const sqrText: any = allOps().find((op: any) => op[0] === "setText" && op[2] === "SQR");
+    const sqrText: any = await until(
+      () => allOps().find((op: any) => op[0] === "setText" && op[2] === "SQR"),
+      "the SQR row in the parameter menu",
+    );
     const parents = parentMap();
     const rowId = parents.get(parents.get(sqrText[1])!)!;
     dispatch({ kind: "event", nodeId: rowId, type: "click" });
@@ -438,6 +439,22 @@ describe("Tooltip + Modal", () => {
     dispatch({ kind: "event", nodeId: anchor, type: "mouseleave" });
     await new Promise((r) => setTimeout(r, 5));
     expect(allOps().some((op: any) => op[0] === "removeChild")).toBe(true);
+  });
+
+  test("a long tip flips above a low control and clears the right edge", async () => {
+    const { Tooltip, View } = require("./index");
+    render(<Tooltip delayMs={0} label="Output level"><View /></Tooltip>);
+    const anchor = nodeWithListener("mouseenter");
+    const layout = (nodeId: number, x: number, y: number, width: number, height: number) =>
+      dispatch({ kind: "event", type: "layout", nodeId, payload: { x, y, width, height } });
+    layout(anchor, 180, 100, 16, 16);
+    dispatch({ kind: "event", type: "mouseenter", nodeId: anchor });
+    const tip = await until<any>(() => opsNamed("setProps").find((op: any) => op[2]?.style?.top === 122), "tip");
+    const viewport: any = opsNamed("setProps").find((op: any) => op[2]?.style?.pointerEvents === "none");
+    layout(viewport[1], 0, 0, 200, 120);
+    layout(tip[1], 180, 122, 96, 22);
+    await until(() => propsOps().find((op: any) => op[1] === tip[1] && op[2]?.style?.left === 100), "repositioned tip");
+    expect(propsOps().some((op: any) => op[1] === tip[1] && op[2]?.style?.top === 72)).toBe(true);
   });
 
   test("Modal renders a centered panel; backdrop closes, panel doesn't", async () => {
@@ -867,4 +884,125 @@ describe("keyup wiring (0.0.22)", () => {
     dispatch({ kind: "event", nodeId: id, type: "keyup", payload: { key: "ArrowUp", shift: false, ctrl: false, alt: false, meta: false } });
     expect(ups).toEqual(["ArrowUp"]);
   });
+});
+
+describe("keyboard and menu interaction", () => {
+  const sendKey = (id: number, key: string, type = "keydown") =>
+    dispatch({ kind: "event", nodeId: id, type, payload: { key } });
+
+  test("a pressable consumes only activation keys and becomes inert when disabled", () => {
+    const { Button } = require("./index");
+    let clicks = 0;
+    render(<Button label="Reset" onClick={() => clicks++} />);
+    const id = nodeWithListener("keydown");
+    expect(opsNamed("setProps").some((op: any) => op[1] === id && op[2].keyFilter === "Enter| ")).toBe(true);
+    for (const key of ["Escape", "ArrowRight", " ", "Enter"]) sendKey(id, key);
+    expect(clicks).toBe(2);
+
+    render(<Button disabled label="Reset" onClick={() => clicks++} />);
+    sendKey(id, "Enter");
+    expect(clicks).toBe(2);
+  });
+
+  test("a segmented choice has one tab stop and wraps backwards", () => {
+    const seen: number[] = [];
+    render(<Segmented options={["A", "B", "C"]} index={0} onChange={(i) => seen.push(i)} />);
+    expect(opsNamed("setProps").filter((op: any) => op[2].listeners?.includes("keydown"))).toHaveLength(1);
+    const id = nodeWithListener("keydown");
+    for (const key of ["ArrowLeft", "Home", "End"]) sendKey(id, key);
+    expect(seen).toEqual([2, 0, 2]);
+  });
+
+  test("a sequencer skips empty rows and clamps the selected column", async () => {
+    const { StepSequencer } = require("./index");
+    const toggles: unknown[] = [];
+    render(<StepSequencer pattern={[[false, false], [], [true]]} onToggle={(...args: unknown[]) => toggles.push(args)} />);
+    const id = nodeWithListener("keydown");
+    sendKey(id, "End");
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    sendKey(id, " ");
+    sendKey(id, "ArrowDown");
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    sendKey(id, "Enter");
+    expect(toggles).toEqual([[0, 1, true], [2, 0, false]]);
+  });
+
+  test("piano releases a held note on blur and ignores a later key-up", () => {
+    const { PianoKeyboard } = require("./index");
+    const notes: number[] = [];
+    render(<PianoKeyboard startNote={48} onNoteOn={(n: number) => notes.push(n)} onNoteOff={(n: number) => notes.push(-n)} />);
+    const id = nodeWithListener("keydown");
+    sendKey(id, " ");
+    sendKey(id, " ");
+    sendKey(id, "ArrowRight");
+    dispatch({ kind: "event", nodeId: id, type: "blur" });
+    sendKey(id, " ", "keyup");
+    expect(notes).toEqual([48, -48, 49, -49]);
+  });
+
+  test("menu arrows preview without committing a host value, Enter commits once", async () => {
+    const { ChoiceMenu } = require("./menu");
+    const picks: number[] = [];
+    render(<ChoiceMenu
+      anchor={{ x: 10, y: 10, width: 120, height: 30 }}
+      current={0} options={["A", "B", "C"]} onPick={(index: number) => picks.push(index)}
+      onClose={() => {}} maxHeight={100} background="#151515" accent="#eeeeee"
+      text="#ffffff" selectedText="#111111"
+    />);
+    const id = nodeWithListener("keydown");
+    sendKey(id, "End");
+    await until(() => opsNamed("patchProps").find((op: any) => op[2]?.style?.backgroundColor === "#eeeeee"), "end highlight");
+    expect(picks).toEqual([]);
+    sendKey(id, "Enter");
+    expect(picks).toEqual([2]);
+  });
+
+  test("menus flip above an anchor and stay inside a narrow viewport", () => {
+    const { menuBounds } = require("./menu");
+    const screen = { x: 0, y: 0, width: 200, height: 164 };
+    const anchor = { x: 154, y: 126, width: 120, height: 24 };
+    expect(menuBounds(anchor, screen, 220)).toEqual({ left: 76, top: 4, width: 120, height: 118 });
+    expect(menuBounds({ ...anchor, y: 12, width: 220 }, screen, 60)).toEqual({ left: 4, top: 40, width: 192, height: 60 });
+  });
+});
+
+describe("hardware finishes", () => {
+  const finish = { dial: "dial.webp", index: "#0F0F0F", fader: "fader.webp", off: "off.webp", on: "on.webp" };
+  const images = () => propsOps().map((op: any) => op[2]).filter((p) => p?.src);
+
+  test("the cap stays fixed while the index follows the knob", () => {
+    const values: number[] = [];
+    render(<Knob finish={finish} value={0.75} size={120} onChange={(v) => values.push(v)} />);
+    expect(images().length).toBe(1);
+    expect(images()[0].style.rotate).toBeUndefined();
+    expect(propsOps().some((op: any) => op[2]?.style?.rotate === 67.5)).toBe(true);
+    const id = nodeWithListener("drag");
+    dispatch({ kind: "event", nodeId: id, type: "dragstart", payload: {} });
+    dispatch({ kind: "event", nodeId: id, type: "drag", payload: { dx: 0, dy: 50 } });
+    expect(values).toEqual([0.5]);
+  });
+
+  test("the switch renders both physical positions and keeps its click target", () => {
+    const values: boolean[] = [];
+    render(<Toggle on={false} finish={finish} onChange={(on) => values.push(on)} />);
+    const off = images()[0].src;
+    dispatch({ kind: "event", type: "click", nodeId: nodeWithListener("click") });
+    expect(values).toEqual([true]);
+    render(<Toggle on finish={finish} onChange={(on) => values.push(on)} />);
+    expect(images().at(-1).src).not.toBe(off);
+  });
+
+  for (const vertical of [true, false]) {
+    test((vertical ? "vertical" : "horizontal") + " fader travel corresponds to the index line", () => {
+      const values: number[] = [];
+      render(<Slider finish={finish} value={0.25} vertical={vertical} height={142} width={142} onChange={(v) => values.push(v)} />);
+      const grip = images()[0].style;
+      expect(grip.width).toBe(42);
+      expect(vertical ? grip.top : grip.left).toBe(vertical ? 75 : 25);
+      const id = nodeWithListener("drag");
+      dispatch({ kind: "event", type: "dragstart", nodeId: id, payload: {} });
+      dispatch({ kind: "event", type: "drag", nodeId: id, payload: { dx: 50, dy: -50 } });
+      expect(values).toEqual([0.75]);
+    });
+  }
 });

@@ -162,8 +162,6 @@ describe("transition engine end-to-end", () => {
       return (
         <View
           onClick={() => setOn(true)}
-          // Long enough that a stalled first tick still lands mid-flight —
-          // a 60ms tween under CPU load can jump straight to t=1.
           style={{ opacity: on ? 1 : 0, transitionDuration: 250, transitionProperty: "all" }}
         />
       );
@@ -174,26 +172,30 @@ describe("transition engine end-to-end", () => {
     const create: any = opsNamed("create")[0];
     const nodeId = create[1];
 
-    (globalThis as Record<string, any>).__vsreact_dispatch(
-      JSON.stringify({ kind: "event", nodeId, type: "click" }),
-    );
+    const opacity = () => propsOps()
+      .filter((op: any) => op[1] === nodeId && op[2].style !== undefined)
+      .map((op: any) => op[2].style.opacity as number).at(-1);
 
-    const styleOps = () =>
-      propsOps()
-        .filter((op: any) => op[1] === nodeId && op[2].style !== undefined)
-        .map((op: any) => op[2].style.opacity);
-
-    // Wait until the tween has both produced a mid-flight frame and settled.
-    const deadline = Date.now() + 3000;
-    while (
-      Date.now() < deadline &&
-      !(styleOps().at(-1) === 1 && styleOps().some((o: number) => o > 0 && o < 1))
-    )
-      await sleep(20);
-
-    // The commit lands at the old value, frames climb, the last hits 1 exactly.
-    expect(styleOps().at(-1)).toBe(1);
-    expect(styleOps().some((o: number) => o > 0 && o < 1)).toBe(true);
+    // Advance the animation clock independently of timer jitter. The real
+    // driver must send a midpoint and the final value even on busy CI hosts.
+    const realNow = Date.now;
+    let now = realNow();
+    Date.now = () => now;
+    try {
+      (globalThis as Record<string, any>).__vsreact_dispatch(
+        JSON.stringify({ kind: "event", nodeId, type: "click" }),
+      );
+      expect(opacity()).toBe(0);
+      now += 125;
+      for (let i = 0; i < 50 && opacity() === 0; i++) await sleep(10);
+      expect(opacity()).toBeGreaterThan(0);
+      expect(opacity()).toBeLessThan(1);
+      now += 125;
+      for (let i = 0; i < 50 && opacity() !== 1; i++) await sleep(10);
+      expect(opacity()).toBe(1);
+    } finally {
+      Date.now = realNow;
+    }
   });
 
   test("animate-spin keeps emitting rotate frames until unmounted", async () => {

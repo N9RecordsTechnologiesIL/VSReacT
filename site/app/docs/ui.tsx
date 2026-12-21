@@ -1,5 +1,6 @@
 // Server-side building blocks shared by every docs page.
 
+import { CopyButton } from '../CopyButton'
 import Link from 'next/link'
 import styles from './docs.module.css'
 import { DOCS, hrefFor } from './nav'
@@ -16,8 +17,8 @@ export function Crumbs({ slug }: { slug: string }) {
 export function Code({ title, children }: { title: string; children: string }) {
   return (
     <figure className={styles.codeBlock}>
-      <figcaption className={styles.codeBlockBar}>{title}</figcaption>
-      <pre>
+      <figcaption className={styles.codeBlockBar}>{title}<CopyButton text={children} label={title} /></figcaption>
+      <pre tabIndex={0} aria-label={title}>
         <code>{children}</code>
       </pre>
     </figure>

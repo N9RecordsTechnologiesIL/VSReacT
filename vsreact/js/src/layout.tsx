@@ -2,10 +2,12 @@
 // disclosure row for collapsible settings sections.
 
 import { useState, type ReactNode } from "react";
-import { View, Text } from "./primitives";
-import { accentColor as themeAccent } from "./theme";
+import { pressable, choiceNavigation } from "./interaction";
+import { View, Text, Svg, SvgPath } from "./primitives";
+import { accentColor as themeAccent, skin } from "./theme";
+import { keyFace } from "./button";
 
-const clampIndex = (i: number, count: number) => Math.min(Math.max(0, count - 1), Math.max(0, i));
+const clampIndex = (i: number, count: number) => Math.min(Math.max(0, count - 1), Math.max(0, Math.round(i)));
 
 export interface TabsProps {
   labels: string[];
@@ -36,16 +38,18 @@ export function Tabs({
   width,
   gap = 12,
   accentColor = themeAccent(),
-  textColor = "#7c8087",
-  activeTextColor = "#ECF2E8",
-  trackColor = "#FFFFFF14",
+  textColor,
+  activeTextColor,
+  trackColor,
   children,
 }: TabsProps) {
   const [internal, setInternal] = useState(defaultIndex);
   const current = clampIndex(index ?? internal, labels.length);
+  const s = skin();
+  const themed = s.name !== "classic";
 
   const select = (i: number) => {
-    setInternal(i);
+    if (index === undefined) setInternal(i);
     onChange?.(i);
   };
 
@@ -53,20 +57,25 @@ export function Tabs({
 
   return (
     <View style={width !== undefined ? { width } : undefined}>
-      <View className="flex-row relative" style={{ columnGap: 4 }}>
-        <View
-          className="absolute left-0 right-0 h-[1]"
-          style={{ bottom: 0, backgroundColor: trackColor }}
-        />
+      <View className="flex-row relative" style={{ columnGap: 4 }} {...choiceNavigation(current, labels.length, select)}>
+        <View className="absolute left-0 right-0 h-[1]"
+          style={{ bottom: 0, backgroundColor: trackColor ?? (themed ? s.line : "#FFFFFF14") }} />
         {labels.map((label, i) => (
           <View
             key={`${label}-${i}`}
-            className="items-center cursor-pointer px-3 pt-1"
+            className={`items-center cursor-pointer rounded px-2 pt-2 ${themed ? "hover:bg-accent/10" : "hover:bg-white/10"}`}
+            style={{
+              ...(width !== undefined ? { flexGrow: 1, flexShrink: 1, flexBasis: 0 } : {}),
+              ...(themed ? {
+                backgroundColor: i === current ? s.well : s.panel, borderRadius: s.radius,
+                ...keyFace(i === current),
+              } : {}),
+            }}
             onClick={() => select(i)}
           >
             <Text
-              className="text-[11] font-bold tracking-widest"
-              style={{ color: i === current ? activeTextColor : textColor }}
+              className="truncate text-[11] font-bold tracking-wider"
+              style={{ color: i === current ? activeTextColor ?? s.text : textColor ?? (themed ? s.muted : "#a1a1aa") }}
             >
               {label}
             </Text>
@@ -109,25 +118,32 @@ export function Disclosure({
   defaultOpen = false,
   onChange,
   width,
-  textColor = "#a1a1aa",
+  textColor,
   accentColor = themeAccent(),
   children,
 }: DisclosureProps) {
   const [internal, setInternal] = useState(defaultOpen);
   const isOpen = open ?? internal;
+  const s = skin();
+  const themed = s.name !== "classic";
 
   const toggle = () => {
-    setInternal(!isOpen);
+    if (open === undefined) setInternal(!isOpen);
     onChange?.(!isOpen);
   };
 
   return (
     <View style={width !== undefined ? { width } : undefined}>
-      <View className="flex-row items-center gap-2 cursor-pointer py-1" onClick={toggle}>
-        <Text className="text-[10] font-bold" style={{ color: accentColor, width: 10 }}>
-          {isOpen ? "▾" : "▸"}
-        </Text>
-        <Text className="text-[11] font-bold tracking-widest" style={{ color: textColor }}>
+      <View
+        className={`flex-row items-center gap-2 cursor-pointer rounded py-1 ${themed ? "px-2 hover:bg-accent/10" : "hover:bg-white/10"}`}
+        style={themed ? { borderRadius: s.radius, backgroundColor: s.panel, ...keyFace(isOpen) } : undefined}
+        {...pressable(toggle)}
+      >
+        <Svg viewBox="0 0 12 12" className="w-[10] h-[10]">
+          <SvgPath d={isOpen ? "M 1 4 L 6 9 L 11 4" : "M 4 1 L 9 6 L 4 11"}
+            stroke={accentColor} strokeWidth={2} fill="none" strokeCap="round" strokeJoin="round" />
+        </Svg>
+        <Text className="truncate text-[11] font-bold tracking-widest" style={{ color: textColor ?? (themed ? s.text : "#a1a1aa") }}>
           {title}
         </Text>
       </View>

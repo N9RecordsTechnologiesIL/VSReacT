@@ -12,14 +12,12 @@ import {
   useState,
   type KeyboardEvent,
   type PointerEvent,
-  type ReactNode,
-  type WheelEvent,
 } from 'react'
 import Link from 'next/link'
 import styles from './page.module.css'
-import { GitHubIcon } from './GitHubIcon'
-import { REPO, STASH, TAGLINE, LEDE, STEPS, FEATURES, SHOWCASE_BODY } from './variants/content'
-import { VERSION } from './version'
+import { SiteHeader } from './SiteHeader'
+import { CopyButton } from './CopyButton'
+import { STASH, TAGLINE, STEPS, FEATURES, SHOWCASE_BODY } from './variants/content'
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v))
 
@@ -28,16 +26,16 @@ const PAN_DEFAULT = 0.5 // centre
 
 type Zone = 'gain' | 'pan' | 'meter' | 'title' | 'badge' | 'hint' | 'view' | 'app' | null
 
-function arcPath(value: number): string {
-  const start = (-135 * Math.PI) / 180
+function arcPath(value: number, origin = 0): string {
+  const start = ((-135 + 270 * origin) * Math.PI) / 180
   const end = ((-135 + 270 * clamp01(value)) * Math.PI) / 180
   const r = 40
   const x0 = 50 + r * Math.sin(start)
   const y0 = 50 - r * Math.cos(start)
   const x1 = 50 + r * Math.sin(end)
   const y1 = 50 - r * Math.cos(end)
-  const large = 270 * clamp01(value) > 180 ? 1 : 0
-  return `M ${x0} ${y0} A ${r} ${r} 0 ${large} 1 ${x1} ${y1}`
+  const large = 270 * Math.abs(clamp01(value) - origin) > 180 ? 1 : 0
+  return `M ${x0} ${y0} A ${r} ${r} 0 ${large} ${value < origin ? 0 : 1} ${x1} ${y1}`
 }
 
 function Knob({
@@ -61,6 +59,8 @@ function Knob({
 
   const onPointerDown = useCallback(
     (e: PointerEvent<HTMLDivElement>) => {
+      if (!e.isPrimary || e.button !== 0) return
+      e.currentTarget.focus({ preventScroll: true })
       e.currentTarget.setPointerCapture(e.pointerId)
       start.current = { y: e.clientY, v: value }
       onActive(true)
@@ -71,14 +71,16 @@ function Knob({
   const onPointerMove = useCallback(
     (e: PointerEvent<HTMLDivElement>) => {
       if (!e.currentTarget.hasPointerCapture(e.pointerId)) return
-      onChange(clamp01(start.current.v - (e.clientY - start.current.y) * 0.005))
+      const next = clamp01(start.current.v - (e.clientY - start.current.y) * (e.shiftKey ? 0.0005 : 0.005))
+      start.current = { y: e.clientY, v: next }
+      onChange(next)
     },
     [onChange],
   )
 
   const onPointerUp = useCallback(
     (e: PointerEvent<HTMLDivElement>) => {
-      e.currentTarget.releasePointerCapture(e.pointerId)
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId)
       onActive(false)
     },
     [onActive],
@@ -86,26 +88,38 @@ function Knob({
 
   const onKeyDown = useCallback(
     (e: KeyboardEvent<HTMLDivElement>) => {
-      const step =
-        e.key === 'ArrowUp' || e.key === 'ArrowRight' ? 0.02
-        : e.key === 'ArrowDown' || e.key === 'ArrowLeft' ? -0.02
-        : 0
-      if (step !== 0) {
-        e.preventDefault()
-        onChange(clamp01(value + step))
-      } else if (e.key === 'Home') onChange(0)
-      else if (e.key === 'End') onChange(1)
-      else if (e.key === '0' || e.key === 'Backspace') onChange(defaultValue)
+      if (e.ctrlKey || e.metaKey || e.altKey) return
+      const step = e.shiftKey ? 0.001 : 0.01
+      switch (e.key) {
+        case 'ArrowUp':
+        case 'ArrowRight': onChange(clamp01(value + step)); break
+        case 'ArrowDown':
+        case 'ArrowLeft': onChange(clamp01(value - step)); break
+        case 'PageUp': onChange(clamp01(value + 0.1)); break
+        case 'PageDown': onChange(clamp01(value - 0.1)); break
+        case 'Home': onChange(0); break
+        case 'End': onChange(1); break
+        case '0':
+        case 'Backspace': onChange(defaultValue); break
+        default: return
+      }
+      e.preventDefault()
     },
     [value, onChange, defaultValue],
   )
 
-  const onWheel = useCallback(
-    (e: WheelEvent<HTMLDivElement>) => {
-      onChange(clamp01(value - Math.sign(e.deltaY) * 0.03))
-    },
-    [value, onChange],
-  )
+  const dial = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const element = dial.current
+    if (!element) return
+    function wheel(event: WheelEvent) {
+      if (document.activeElement !== element || !event.deltaY || event.ctrlKey || event.metaKey) return
+      event.preventDefault()
+      onChange(clamp01(value - Math.sign(event.deltaY) * (event.shiftKey ? 0.001 : 0.03)))
+    }
+    element.addEventListener('wheel', wheel, { passive: false })
+    return () => element.removeEventListener('wheel', wheel)
+  }, [value, onChange])
 
   const angle = -135 + 270 * clamp01(value)
 
@@ -115,7 +129,7 @@ function Knob({
         className={styles.knob}
         role="slider"
         tabIndex={0}
-        aria-label={`${label} — drag, scroll, or use arrow keys; double-click resets`}
+        aria-label={label} aria-description="Drag, scroll or use the arrow keys. Double-click to reset."
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={Math.round(value * 100)}
@@ -124,7 +138,9 @@ function Knob({
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onKeyDown={onKeyDown}
-        onWheel={onWheel}
+        ref={dial}
+        onPointerCancel={onPointerUp}
+        onLostPointerCapture={() => onActive(false)}
         onDoubleClick={() => onChange(defaultValue)}
         onMouseEnter={() => onActive(true)}
         onMouseLeave={() => onActive(false)}
@@ -133,7 +149,7 @@ function Knob({
       >
         <svg viewBox="0 0 100 100" aria-hidden="true">
           <path d={arcPath(1)} className={styles.arcTrack} />
-          <path d={arcPath(value)} className={styles.arcValue} />
+          <path d={arcPath(value, label === 'PAN' ? 0.5 : 0)} className={styles.arcValue} />
         </svg>
         <i className={styles.cap} style={{ transform: `rotate(${angle}deg)` }} aria-hidden="true" />
       </div>
@@ -147,39 +163,69 @@ function useReveal() {
   useEffect(() => {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
 
+    if (!('IntersectionObserver' in window)) return
     const targets = document.querySelectorAll('[data-reveal]')
     const observer = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
           if (entry.isIntersecting) {
-            entry.target.classList.add(styles.in)
+            entry.target.classList.remove(styles.pending)
             observer.unobserve(entry.target)
           }
         }
       },
-      { threshold: 0.18 },
+      { rootMargin: '60px' },
     )
 
-    targets.forEach((t) => observer.observe(t))
+    targets.forEach((t) => {
+      if (t.getBoundingClientRect().top > window.innerHeight) t.classList.add(styles.pending)
+      observer.observe(t)
+    })
     return () => observer.disconnect()
   }, [])
 }
 
-/** One stable line of the demo source; only its background ever changes. */
-function CodeLine({
-  hl,
-  live,
-  children,
-}: {
-  hl?: boolean
-  live?: string
-  children?: ReactNode
-}) {
+// The displayed snippet and clipboard payload share one source of truth.
+const example: [Zone, string][] = [
+  [null, 'import { render, View, Text, ParamKnob,'],
+  [null, '  NativeView } from "@vsreact/core";'],
+  [null, ''],
+  ['app', 'render('],
+  ['app', '  <View className="flex-1 bg-zinc-950 p-4">'],
+  ['title', '    <View className="flex-row justify-between">'],
+  ['title', '      <Text>VSReacT Gain</Text>'],
+  ['badge', '      <Text className="text-red-400">NATIVE</Text>'],
+  ['title', '    </View>'],
+  ['view', '    <View className="flex-1 flex-row items-center'],
+  ['view', '      justify-center gap-6">'],
+  ['gain', '      <ParamKnob paramId="gain" size={88} />'],
+  ['pan', '      <ParamKnob paramId="pan" bipolar />'],
+  ['meter', '      <NativeView nativeId="meter" className="w-12 h-32" />'],
+  ['view', '    </View>'],
+  ['hint', '    <Text>Double-click a knob to reset.</Text>'],
+  ['app', '  </View>'],
+  ['app', ');'],
+]
+const source = example.map(([, line]) => line).join('\n')
+
+function ExampleSource({ zone }: { zone: Zone }) {
   return (
-    <div className={`${styles.codeLine} ${hl ? styles.hl : ''}`}>
-      {children ?? ' '}
-      {live ? <em className={styles.live}>{`  // ${live}`}</em> : null}
-    </div>
+    <figure className={styles.example}>
+      <figcaption>
+        <span>main.tsx</span>
+        <CopyButton text={source} label="gain editor example" />
+      </figcaption>
+      <pre className={styles.code} tabIndex={0} aria-label="Gain editor source">
+        <code>{example.map(([part, line], i) => (
+          <span key={i} className={`${styles.codeLine} ${part && part === zone ? styles.hl : ''}`}>
+            {line.split(/("[^"]*"|\b(?:import|from|render|View|Text|ParamKnob|NativeView)\b)/).map((chunk, j) =>
+              j % 2 === 0 ? chunk : <span key={j} className={chunk.startsWith('"') ? styles.str : styles.tag}>{chunk}</span>,
+            )}
+            {'\n'}
+          </span>
+        ))}</code>
+      </pre>
+    </figure>
   )
 }
 
@@ -289,11 +335,15 @@ export default function Home() {
   const panText =
     Math.abs(panPos) < 0.02 ? 'C' : panPos < 0 ? `L ${Math.round(-panPos * 100)}` : `R ${Math.round(panPos * 100)}`
 
-  const level = clamp01((gainDb + 60) / 66)
-  const meterL = clamp01(level * (panPos <= 0 ? 1 : 1 - panPos * 0.85))
-  const meterR = clamp01(level * (panPos >= 0 ? 1 : 1 + panPos * 0.85))
-  const meterLDb = `${(-60 + meterL * 66).toFixed(1)}`
-  const meterRDb = `${(-60 + meterR * 66).toFixed(1)}`
+  // Same constant-power pan law and silence threshold as GainPlugin.cpp.
+  const angle = pan * Math.PI / 2
+  const channel = (weight: number) => {
+    if (gainDb <= -60 || weight < 1e-12) return { value: 0, text: '−∞' }
+    const db = gainDb + 20 * Math.log10(weight * Math.SQRT2)
+    return { value: clamp01((db + 60) / 66), text: (Math.abs(db) < 0.05 ? 0 : db).toFixed(1) }
+  }
+  const { value: meterL, text: meterLDb } = channel(Math.cos(angle))
+  const { value: meterR, text: meterRDb } = channel(Math.sin(angle))
 
   const hint =
     zone === 'gain' ? `param "gain" · ${gainText} — automation-safe host binding`
@@ -301,434 +351,264 @@ export default function Home() {
     : zone === 'title' ? '<Text> — measured by Yoga, painted by juce::Graphics'
     : zone === 'badge' ? '<Text> "NATIVE" — zero webview. every pixel is native'
     : zone === 'meter' ? '<NativeView "meter"> — a juce::Component fed by the audio thread'
-    : zone === 'hint' ? '<Text>{hint}</Text> — this bar is React state. you just set it'
+    : zone === 'hint' ? 'The hint maps to the last Text element in the example.'
     : zone === 'view' ? '<View> — Yoga flexbox layout, styled by className'
     : zone === 'app' ? 'plugin window — render(<App />) mounts your tree'
-    : 'hover any zone to trace it to the code →'
-
-  const kw = (t: string) => <span className={styles.kw}>{t}</span>
-  const str = (t: string) => <span className={styles.str}>{t}</span>
-  const tag = (t: string) => <span className={styles.tag}>{t}</span>
-  const attr = (t: string) => <span className={styles.attr}>{t}</span>
-  const fn = (t: string) => <span className={styles.fn}>{t}</span>
+    : 'Drag a knob or use the arrow keys. Double-click to reset.'
 
   return (
-    <main className={styles.page}>
-      <header className={styles.head}>
-        <span className={styles.mark} aria-label="VSReacT">
-          <b>VS</b>
-          <svg viewBox="0 0 100 100" className={styles.markAtom} aria-hidden="true">
-            <ellipse cx="50" cy="50" rx="46" ry="17" />
-            <ellipse cx="50" cy="50" rx="46" ry="17" transform="rotate(60 50 50)" />
-            <ellipse cx="50" cy="50" rx="46" ry="17" transform="rotate(-60 50 50)" />
-            <circle cx="50" cy="50" r="9" className={styles.markCore} />
-          </svg>
-          <b>T</b>
-        </span>
-        <a className={styles.verChip} href={`${REPO}/releases`}>
-          v{VERSION}
-        </a>
-        <nav className={styles.headNav}>
-          <Link className={styles.headLink} href="/docs">
-            DOCS
-          </Link>
-          <Link className={styles.headLink} href="/components">
-            COMPONENTS
-          </Link>
-          <a className={styles.ghBtn} href={REPO} aria-label="VSReacT on GitHub">
-            <GitHubIcon size={20} />
-          </a>
-        </nav>
-      </header>
+    <div className={styles.page}>
+      <SiteHeader />
+      <main id="content">
+        <section className={styles.hero}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/logos/vsreact-animated.svg" alt="" className={styles.heroLogo} aria-hidden="true" />
 
-      <section className={styles.hero}>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/logos/vsreact-animated.svg" alt="" className={styles.heroLogo} aria-hidden="true" />
-
-        <div className={styles.heroInner}>
-          <span className={`${styles.heroKicker} ${styles.rise}`}>{TAGLINE.toUpperCase()}</span>
-          <div className={`${styles.heroTitleWrap} ${styles.rise} ${styles.d1}`} ref={heroWrapRef}>
-            {heroSignal ? (
-              <svg className={styles.heroOutline} aria-hidden="true" focusable="false">
-                <path d={heroSignal} pathLength={1000} className={styles.heroOutlineGhost} />
-                <path d={heroSignal} pathLength={1000} className={styles.heroOutlineLive} />
-              </svg>
-            ) : null}
-            <h1 className={styles.heroTitle}>
-              <span className={styles.heroLine} ref={heroL1Ref}>
-                Write React.
-              </span>
-              <br />
-              <span className={styles.heroLine} ref={heroL2Ref}>
-                Ship <span className={styles.heroRed}>native</span> VST.
-              </span>
-            </h1>
-          </div>
-          <p className={`${styles.heroLede} ${styles.rise} ${styles.d2}`}>{LEDE}</p>
-          <div className={`${styles.heroCtas} ${styles.rise} ${styles.d2}`}>
-            <Link className={styles.heroBtn} href="/docs">
-              READ THE DOCS
-            </Link>
-            <a className={styles.heroBtnIcon} href={REPO} aria-label="VSReacT on GitHub">
-              <GitHubIcon size={22} />
-            </a>
-          </div>
-          <p className={`${styles.heroSpecs} ${styles.rise} ${styles.d3}`}>
-            NO WEBVIEW · QUICKJS ES2023 · YOGA FLEXBOX · JUCE::GRAPHICS · WINDOWS · MACOS · LINUX
-          </p>
-        </div>
-
-        <a className={styles.heroScroll} href="#bench">
-          <span aria-hidden="true">▼</span> THE PROOF IS BELOW — DRAG IT
-        </a>
-      </section>
-
-      <section className={styles.stage} id="bench">
-        <h2 className={`${styles.thesis}`} data-reveal>
-          This UI is React.<span> Drag it.</span>
-        </h2>
-        <p className={styles.thesisSub} data-reveal>
-          The window below is a working plugin UI — the same component tree VSReacT paints
-          with juce::Graphics in your DAW, here running as the page itself. Grab a knob.
-          Scroll it. Hover every zone — title bar, badge, meter, canvas, even the hint bar —
-          and watch it trace to its own line of code.
-        </p>
-
-        <div className={styles.bench} data-reveal>
-          <div
-            className={`${styles.plugin} ${zone === 'app' ? styles.zoneOn : ''}`}
-            onMouseEnter={() => setWindowHover(true)}
-            onMouseLeave={() => setWindowHover(false)}
-          >
-            <div className={styles.pluginBar}>
-              <i aria-hidden="true" />
-              <span
-                className={`${styles.barTitle} ${zone === 'title' ? styles.chipOn : ''}`}
-                onMouseEnter={() => setTitleHover(true)}
-                onMouseLeave={() => setTitleHover(false)}
-              >
-                VSReacT Gain
-              </span>
-              <em
-                className={zone === 'badge' ? styles.chipOn : ''}
-                onMouseEnter={() => setBadgeHover(true)}
-                onMouseLeave={() => setBadgeHover(false)}
-              >
-                NATIVE
-              </em>
+          <div className={styles.heroInner}>
+            <span className={`${styles.heroKicker} ${styles.rise}`}>{TAGLINE.toUpperCase()}</span>
+            <div className={`${styles.heroTitleWrap} ${styles.rise} ${styles.d1}`} ref={heroWrapRef}>
+              {heroSignal ? (
+                <svg className={styles.heroOutline} aria-hidden="true" focusable="false">
+                  <path d={heroSignal} pathLength={1000} className={styles.heroOutlineGhost} />
+                  <path d={heroSignal} pathLength={1000} className={styles.heroOutlineLive} />
+                </svg>
+              ) : null}
+              <h1 className={styles.heroTitle}>
+                <span className={styles.heroLine} ref={heroL1Ref}>
+                  Write React.
+                </span>
+                <br />
+                <span className={styles.heroLine} ref={heroL2Ref}>
+                  Ship <span className={styles.heroRed}>native</span> VST.
+                </span>
+              </h1>
             </div>
+            <p className={`${styles.heroLede} ${styles.rise} ${styles.d2}`}>
+              Build audio plugin interfaces in React. VSReacT runs your TSX inside JUCE and paints each control natively.
+            </p>
+            <div className={`${styles.heroCtas} ${styles.rise} ${styles.d2}`}>
+              <Link className={styles.heroBtn} href="/docs/quick-start">Quick start</Link>
+              <div className={styles.install}>
+                <code>bun add @vsreact/core</code>
+                <CopyButton text="bun add @vsreact/core" label="install command" />
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section className={styles.stage} id="bench">
+          <div className={styles.demoHeading}>
+            <h2 className={styles.thesis}>Try the <span>controls.</span></h2>
+            <Link href="/components">Browse components →</Link>
+          </div>
+          <div className={styles.bench}>
             <div
-              className={`${styles.pluginBody} ${zone === 'view' ? styles.canvasOn : ''}`}
-              onMouseEnter={() => setCanvasHover(true)}
-              onMouseLeave={() => setCanvasHover(false)}
+              className={`${styles.plugin} ${zone === 'app' ? styles.zoneOn : ''}`}
+              onMouseEnter={() => setWindowHover(true)}
+              onMouseLeave={() => setWindowHover(false)}
             >
-              <div className={styles.knobs}>
-                <Knob
-                  label="GAIN"
-                  value={gain}
-                  text={gainText}
-                  defaultValue={GAIN_DEFAULT}
-                  hot={zone === 'gain'}
-                  onChange={setGain}
-                  onActive={(a) => setKnobZone(a ? 'gain' : null)}
-                />
-                <Knob
-                  label="PAN"
-                  value={pan}
-                  text={panText}
-                  defaultValue={PAN_DEFAULT}
-                  hot={zone === 'pan'}
-                  onChange={setPan}
-                  onActive={(a) => setKnobZone(a ? 'pan' : null)}
-                />
+              <div className={styles.pluginBar}>
+                <i aria-hidden="true" />
+                <span
+                  className={`${styles.barTitle} ${zone === 'title' ? styles.chipOn : ''}`}
+                  onMouseEnter={() => setTitleHover(true)}
+                  onMouseLeave={() => setTitleHover(false)}
+                >
+                  VSReacT Gain
+                </span>
+                <button type="button" className={styles.reset} onClick={() => {
+                  setGain(GAIN_DEFAULT)
+                  setPan(PAN_DEFAULT)
+                }}>Reset</button>
+                <em
+                  className={zone === 'badge' ? styles.chipOn : ''}
+                  onMouseEnter={() => setBadgeHover(true)}
+                  onMouseLeave={() => setBadgeHover(false)}
+                >
+                  NATIVE
+                </em>
               </div>
               <div
-                className={`${styles.meter} ${zone === 'meter' ? styles.meterOn : ''}`}
-                onMouseEnter={() => setMeterHover(true)}
-                onMouseLeave={() => setMeterHover(false)}
-                role="img"
-                aria-label={`Output level — left ${meterLDb} dB, right ${meterRDb} dB`}
+                className={`${styles.pluginBody} ${zone === 'view' ? styles.canvasOn : ''}`}
+                onMouseEnter={() => setCanvasHover(true)}
+                onMouseLeave={() => setCanvasHover(false)}
               >
-                <div className={styles.meterCol}>
-                  <span className={styles.meterVal} data-show={zone === 'meter' ? 'true' : undefined}>
-                    {meterLDb}
-                  </span>
-                  <div className={styles.meterTrack} data-hot={meterL > 0.92 ? 'true' : undefined}>
-                    {/* the LED gradient lives on the track; this cover dims the unlit part */}
-                    <i style={{ height: `${92 - meterL * 88}%` }} />
-                  </div>
-                  <span>L</span>
+                <div className={styles.knobs}>
+                  <Knob
+                    label="GAIN"
+                    value={gain}
+                    text={gainText}
+                    defaultValue={GAIN_DEFAULT}
+                    hot={zone === 'gain'}
+                    onChange={setGain}
+                    onActive={(a) => setKnobZone(a ? 'gain' : null)}
+                  />
+                  <Knob
+                    label="PAN"
+                    value={pan}
+                    text={panText}
+                    defaultValue={PAN_DEFAULT}
+                    hot={zone === 'pan'}
+                    onChange={setPan}
+                    onActive={(a) => setKnobZone(a ? 'pan' : null)}
+                  />
                 </div>
-                <div className={styles.meterCol}>
-                  <span className={styles.meterVal} data-show={zone === 'meter' ? 'true' : undefined}>
-                    {meterRDb}
-                  </span>
-                  <div className={styles.meterTrack} data-hot={meterR > 0.92 ? 'true' : undefined}>
-                    <i style={{ height: `${92 - meterR * 88}%` }} />
+                <div
+                  className={`${styles.meter} ${zone === 'meter' ? styles.meterOn : ''}`}
+                  onMouseEnter={() => setMeterHover(true)}
+                  onMouseLeave={() => setMeterHover(false)}
+                  role="img"
+                  aria-label={`Output level — left ${meterLDb} dB, right ${meterRDb} dB`}
+                >
+                  <div className={styles.meterCol}>
+                    <span className={styles.meterVal} data-show={zone === 'meter' ? 'true' : undefined}>
+                      {meterLDb}
+                    </span>
+                    <div className={styles.meterTrack} data-hot={meterL > GAIN_DEFAULT + 1e-9 ? 'true' : undefined}>
+                      {/* the LED gradient lives on the track; this cover dims the unlit part */}
+                      <i style={{ height: `${100 - meterL * 100}%` }} />
+                    </div>
+                    <span>L</span>
                   </div>
-                  <span>R</span>
+                  <div className={styles.meterCol}>
+                    <span className={styles.meterVal} data-show={zone === 'meter' ? 'true' : undefined}>
+                      {meterRDb}
+                    </span>
+                    <div className={styles.meterTrack} data-hot={meterR > GAIN_DEFAULT + 1e-9 ? 'true' : undefined}>
+                      <i style={{ height: `${100 - meterR * 100}%` }} />
+                    </div>
+                    <span>R</span>
+                  </div>
                 </div>
               </div>
+              <div
+                className={`${styles.pluginFoot} ${zone === 'hint' ? styles.footHot : ''}`}
+                data-live={zone ? 'true' : undefined}
+                onMouseEnter={() => setHintHover(true)}
+                onMouseLeave={() => setHintHover(false)}
+              >
+                {hint}
+              </div>
             </div>
-            <div
-              className={`${styles.pluginFoot} ${zone === 'hint' ? styles.footHot : ''}`}
-              data-live={zone ? 'true' : undefined}
-              onMouseEnter={() => setHintHover(true)}
-              onMouseLeave={() => setHintHover(false)}
-            >
-              {hint}
+
+            <ExampleSource zone={zone} />
+          </div>
+          <p className={styles.benchNote} data-reveal>
+            Focus a knob to highlight its JSX. The demo simulates the meter. The snippet needs
+            gain and pan parameters and a registered meter view.
+          </p>
+        </section>
+
+        <section className={styles.signal} data-reveal>
+          <h2 className={styles.sectionTitle}>How your tree becomes pixels</h2>
+          <ol className={styles.signalRow}>
+            {STEPS.map(([n, name, detail]) => (
+              <li key={n}>
+                <span className={styles.signalNum}>{n}</span>
+                <strong>{name}</strong>
+                <p>{detail}</p>
+              </li>
+            ))}
+          </ol>
+        </section>
+
+        <section className={styles.ledger} data-reveal>
+          <h2 className={styles.sectionTitle}>The rest of the toolkit</h2>
+          <div className={styles.ledgerGrid}>
+            {FEATURES.map(([title, body]) => (
+              <article key={title}>
+                <strong>{title}</strong>
+                <p>{body}</p>
+              </article>
+            ))}
+          </div>
+          <Link className={styles.ledgerDocs} href="/docs">
+            READ THE FULL DOCUMENTATION →
+          </Link>
+        </section>
+
+        <section className={styles.data} data-reveal>
+          <div className={styles.dataPanel}>
+            <div className={styles.dataCopy}>
+              <span className={styles.dataTag}>PLUGIN ANALYTICS</span>
+              <h2 className={styles.dataTitle}>
+                PostHog, <span>native.</span>
+              </h2>
+              <p>
+                See which controls, panels and presets your users reach for. <code>@vsreact/posthog</code>{' '}
+                captures from your React UI and the native bridge delivers over HTTPS, off the
+                audio thread. The API key never enters the JS bundle.
+              </p>
+              <pre className={styles.dataCode}>
+                <code>
+                  <span className={styles.kw}>import</span>
+                  {' { usePostHogParameters } '}
+                  <span className={styles.kw}>from</span>{' '}
+                  <span className={styles.str}>"@vsreact/posthog"</span>;{'\n\n'}
+                  <span className={styles.fn}>usePostHogParameters</span>
+                  {'();  '}
+                  <em className={styles.live}>{'// every knob your users touch'}</em>
+                </code>
+              </pre>
+              <Link className={styles.dataCta} href="/docs/posthog">
+                WIRE UP ANALYTICS →
+              </Link>
+            </div>
+            <div className={styles.dataFeed} aria-hidden="true">
+              <span className={styles.dataFeedHead}>
+                <i /> SAMPLE EVENTS
+              </span>
+              <div>
+                <b>parameter_changed</b>
+                <span>gain · +2.4 dB</span>
+              </div>
+              <div>
+                <b>preset_loaded</b>
+                <span>&quot;Warm Tape&quot;</span>
+              </div>
+              <div>
+                <b>parameter_changed</b>
+                <span>cutoff · 1.2 kHz</span>
+              </div>
+              <div>
+                <b>plugin_opened</b>
+                <span>$session · 9f2c…</span>
+              </div>
             </div>
           </div>
+        </section>
 
-          <pre className={styles.code}>
-            <code>
-              <CodeLine>
-                {kw('import')}
-                {' { useState } '}
-                {kw('from')} {str('"react"')};
-              </CodeLine>
-              <CodeLine>
-                {kw('import')}
-                {' { render, View, Text, ParamKnob, NativeView }'}
-              </CodeLine>
-              <CodeLine>
-                {'  '}
-                {kw('from')} {str('"@vsreact/core"')};
-              </CodeLine>
-              <CodeLine />
-              <CodeLine hl={zone === 'app'}>
-                {kw('function')} {fn('App')}
-                {'() {'}
-              </CodeLine>
-              <CodeLine hl={zone === 'hint'}>
-                {'  '}
-                {kw('const')}
-                {' [hint, setHint] = '}
-                {fn('useState')}
-                {'('}
-                {str('"hover a control"')}
-                {');'}
-              </CodeLine>
-              <CodeLine>
-                {'  '}
-                {kw('return')}
-                {' ('}
-              </CodeLine>
-              <CodeLine hl={zone === 'app'}>
-                {'    <'}
-                {tag('View')} {attr('className')}
-                {'='}
-                {str('"flex-1 bg-zinc-950"')}
-                {'>'}
-              </CodeLine>
-              <CodeLine>
-                {'      <'}
-                {tag('View')} {attr('className')}
-                {'='}
-                {str('"flex-row items-center px-3 py-2"')}
-                {'>'}
-              </CodeLine>
-              <CodeLine hl={zone === 'title'}>
-                {'        <'}
-                {tag('Text')} {attr('className')}
-                {'='}
-                {str('"text-xs"')}
-                {'>VSReacT Gain</'}
-                {tag('Text')}
-                {'>'}
-              </CodeLine>
-              <CodeLine hl={zone === 'badge'}>
-                {'        <'}
-                {tag('Text')} {attr('className')}
-                {'='}
-                {str('"text-[9] text-red-400"')}
-                {'>NATIVE</'}
-                {tag('Text')}
-                {'>'}
-              </CodeLine>
-              <CodeLine>{'      </View>'}</CodeLine>
-              <CodeLine hl={zone === 'view'}>
-                {'      <'}
-                {tag('View')} {attr('className')}
-                {'='}
-                {str('"flex-1 flex-row items-center')}
-              </CodeLine>
-              <CodeLine hl={zone === 'view'}>
-                {'                       '}
-                {str('justify-center gap-10"')}
-                {'>'}
-              </CodeLine>
-              <CodeLine hl={zone === 'gain'} live={zone === 'gain' ? gainText : undefined}>
-                {'        <'}
-                {tag('ParamKnob')} {attr('paramId')}
-                {'='}
-                {str('"gain"')} {attr('size')}
-                {'={88} />'}
-              </CodeLine>
-              <CodeLine hl={zone === 'pan'} live={zone === 'pan' ? panText : undefined}>
-                {'        <'}
-                {tag('ParamKnob')} {attr('paramId')}
-                {'='}
-                {str('"pan"')} {attr('size')}
-                {'={88} />'}
-              </CodeLine>
-              <CodeLine hl={zone === 'meter'}>
-                {'        <'}
-                {tag('NativeView')} {attr('nativeId')}
-                {'='}
-                {str('"meter"')} {attr('className')}
-                {'='}
-                {str('"w-12"')}
-                {' />'}
-              </CodeLine>
-              <CodeLine hl={zone === 'view'}>
-                {'      </'}
-                {tag('View')}
-                {'>'}
-              </CodeLine>
-              <CodeLine hl={zone === 'hint'}>
-                {'      <'}
-                {tag('Text')} {attr('className')}
-                {'='}
-                {str('"text-[10] px-3 py-2"')}
-                {'>{hint}</'}
-                {tag('Text')}
-                {'>'}
-              </CodeLine>
-              <CodeLine hl={zone === 'app'}>
-                {'    </'}
-                {tag('View')}
-                {'>'}
-              </CodeLine>
-              <CodeLine>{'  );'}</CodeLine>
-              <CodeLine>{'}'}</CodeLine>
-              <CodeLine />
-              <CodeLine hl={zone === 'app'}>
-                {fn('render')}
-                {'(<'}
-                {tag('App')}
-                {' />);'}
-              </CodeLine>
-            </code>
-          </pre>
-        </div>
-        <p className={styles.benchNote} data-reveal>
-          One component tree: window chrome, hint bar, knobs, and a native meter. Automation-safe
-          host binding included. The arc you just dragged is a painted stroke — in the plugin,
-          C++ paints it at 60fps.
-        </p>
-      </section>
-
-      <section className={styles.signal} data-reveal>
-        <h2 className={styles.sectionTitle}>How your tree becomes pixels</h2>
-        <ol className={styles.signalRow}>
-          {STEPS.map(([n, name, detail]) => (
-            <li key={n}>
-              <span className={styles.signalNum}>{n}</span>
-              <strong>{name}</strong>
-              <p>{detail}</p>
-            </li>
-          ))}
-        </ol>
-      </section>
-
-      <section className={styles.ledger} data-reveal>
-        <h2 className={styles.sectionTitle}>The rest of the toolkit</h2>
-        <div className={styles.ledgerGrid}>
-          {FEATURES.map(([title, body]) => (
-            <article key={title}>
-              <strong>{title}</strong>
-              <p>{body}</p>
-            </article>
-          ))}
-        </div>
-        <Link className={styles.ledgerDocs} href="/docs">
-          READ THE FULL DOCUMENTATION →
-        </Link>
-      </section>
-
-      <section className={styles.data} data-reveal>
-        <div className={styles.dataPanel}>
-          <div className={styles.dataCopy}>
-            <span className={styles.dataTag}>IN A WORLD OF DATA</span>
-            <h2 className={styles.dataTitle}>
-              PostHog, <span>native.</span>
-            </h2>
-            <p>
-              Your plugin ships into a world of data — so know which knobs they touch, which
-              panels they open, which presets they load. <code>@vsreact/posthog</code>{' '}
-              captures from your React UI and the native bridge delivers over HTTPS, off the
-              audio thread. The API key never enters the JS bundle.
-            </p>
-            <pre className={styles.dataCode}>
-              <code>
-                <span className={styles.kw}>import</span>
-                {' { usePostHogParameters } '}
-                <span className={styles.kw}>from</span>{' '}
-                <span className={styles.str}>"@vsreact/posthog"</span>;{'\n\n'}
-                <span className={styles.fn}>usePostHogParameters</span>
-                {'();  '}
-                <em className={styles.live}>{'// every knob your users touch'}</em>
-              </code>
-            </pre>
-            <Link className={styles.dataCta} href="/docs/posthog">
-              WIRE UP ANALYTICS →
-            </Link>
-          </div>
-          <div className={styles.dataFeed} aria-hidden="true">
-            <span className={styles.dataFeedHead}>
-              <i /> LIVE EVENTS
-            </span>
-            <div>
-              <b>parameter_changed</b>
-              <span>gain · +2.4 dB</span>
-            </div>
-            <div>
-              <b>preset_loaded</b>
-              <span>&quot;Warm Tape&quot;</span>
-            </div>
-            <div>
-              <b>parameter_changed</b>
-              <span>cutoff · 1.2 kHz</span>
-            </div>
-            <div>
-              <b>plugin_opened</b>
-              <span>$session · 9f2c…</span>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section className={styles.proof} data-reveal>
-        <div className={styles.proofPanel}>
-          <span className={styles.proofTag}>SHIPPING — NOT A DEMO</span>
-          <a className={styles.proofTitle} href={STASH}>
-            StashTrack runs its whole UI on this.
-          </a>
-          <p>{SHOWCASE_BODY}</p>
-          <div className={styles.proofRow}>
-            <a className={styles.proofCta} href={STASH}>
-              OPEN STASHTRACK ↗
+        <section className={styles.proof} data-reveal>
+          <div className={styles.proofPanel}>
+            <span className={styles.proofTag}>BUILT WITH VSREACT</span>
+            <a className={styles.proofTitle} href={STASH}>
+              StashTrack runs its whole UI on this.
             </a>
+            <p>{SHOWCASE_BODY}</p>
+            <div className={styles.proofRow}>
+              <a className={styles.proofCta} href={STASH}>
+                OPEN STASHTRACK ↗
+              </a>
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
 
-      <footer className={styles.foot}>
-        <Link className={styles.footCta} href="/docs">
-          START BUILDING →
-        </Link>
-        <p>
-          VSReacT — N9 Records Technologies · MIT ·{' '}
-          <Link className={styles.footMail} href="/docs">
-            Documentation
-          </Link>{' '}
-          ·{' '}
-          <a className={styles.footMail} href="mailto:vsreact-support@n9records.com">
-            vsreact-support@n9records.com
-          </a>
-        </p>
-      </footer>
-    </main>
+        <footer className={styles.foot}>
+          <Link className={styles.footCta} href="/docs">
+            START BUILDING →
+          </Link>
+          <p>
+            VSReacT — N9 Records Technologies · MIT ·{' '}
+            <Link className={styles.footMail} href="/docs">
+              Documentation
+            </Link>{' '}
+            ·{' '}
+            <a className={styles.footMail} href="mailto:vsreact-support@n9records.com">
+              vsreact-support@n9records.com
+            </a>
+          </p>
+        </footer>
+      </main>
+    </div>
   )
 }

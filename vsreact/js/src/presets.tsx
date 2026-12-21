@@ -11,8 +11,10 @@ import { native } from "./native";
 import { useNativeEvent, useLayoutRect } from "./hooks";
 import { useOverlay } from "./overlay";
 import { Modal } from "./popover";
-import { Button } from "./button";
-import { accentColor as themeAccent } from "./theme";
+import { pressable } from "./interaction";
+import { ChoiceMenu } from "./menu";
+import { Button, keyFace } from "./button";
+import { accentColor as themeAccent, skin } from "./theme";
 
 export interface PresetInfo {
   name: string;
@@ -76,27 +78,14 @@ export interface PresetBrowserProps {
   borderColor?: string;
 }
 
-/** One row inside the dropdown menu. */
-function MenuRow({
-  name,
-  active,
-  accent,
-  textColor,
-  onPick,
-}: {
-  name: string;
-  active: boolean;
-  accent: string;
-  textColor: string;
-  onPick: () => void;
-}) {
-  return (
-    <View className="px-3 py-1 cursor-pointer hover:bg-white/10" onClick={onPick}>
-      <Text className="text-[12]" style={{ color: active ? accent : textColor }}>
-        {name}
-      </Text>
-    </View>
-  );
+function saveProblem(name: string, presets: PresetInfo[]) {
+  if (!name) return "Enter a preset name.";
+  if (name.length > 64) return "Use up to 64 characters.";
+  if (/[\\/:*?"<>|]/.test(name)) return "Remove the file name punctuation.";
+  const normalized = name.toLowerCase();
+  if (presets.some((p) => p.factory && p.name.toLowerCase() === normalized))
+    return "That name belongs to a factory preset.";
+  return "";
 }
 
 /** The header preset strip: ◀ [ name* ▾ ] ▶ [save]. Purely a view over
@@ -104,16 +93,33 @@ function MenuRow({
 export function PresetBrowser({
   width = 240,
   accentColor = themeAccent(),
-  textColor = "#E6E6E0",
-  backgroundColor = "#00000042",
-  borderColor = "#FFFFFF1F",
+  textColor = skin().text,
+  backgroundColor = skin().well,
+  borderColor = skin().line,
 }: PresetBrowserProps) {
   const presets = usePresets();
+  const s = skin();
   const overlay = useOverlay();
   const [rect, onLayout] = useLayoutRect();
   const [menuOpen, setMenuOpen] = useState(false);
   const [saveOpen, setSaveOpen] = useState(false);
   const [saveName, setSaveName] = useState("");
+  const [error, setError] = useState("");
+  const name = saveName.trim();
+  const problem = saveOpen ? saveProblem(name, presets.presets) : "";
+  const normalized = name.toLowerCase();
+  const existing = saveOpen && presets.presets.some((p) => !p.factory && p.name.toLowerCase() === normalized);
+  const openSave = () => {
+    setError("");
+    setSaveName(presets.presets.some((p) => p.name === presets.current && !p.factory) ? presets.current : "");
+    setSaveOpen(true);
+  };
+  const submit = (value: string) => {
+    const target = value.trim();
+    if (saveProblem(target, presets.presets)) return;
+    if (native.call("preset:save", { name: target })?.ok) setSaveOpen(false);
+    else setError("Could not save. Check the preset folder.");
+  };
 
   useEffect(() => {
     if (!menuOpen || rect === null) {
@@ -123,46 +129,23 @@ export function PresetBrowser({
 
     const factory = presets.presets.filter((p) => p.factory);
     const user = presets.presets.filter((p) => !p.factory);
-    const pick = (name: string) => {
-      presets.load(name);
-      setMenuOpen(false);
-    };
-
+    const options = [...factory, ...user].map((p) => p.name);
     overlay.show(
-      <View className="absolute inset-0" onClick={() => setMenuOpen(false)}>
-        <View
-          className="absolute rounded-[6] border py-1"
-          style={{
-            left: rect.x,
-            top: rect.y + rect.height + 4,
-            width: rect.width,
-            borderColor,
-            backgroundColor: "#141414F2",
-            boxShadow: [{ color: "#000000A6", radius: 18, offsetY: 6 }],
-          }}
-        >
-          {factory.map((p) => (
-            <MenuRow key={p.name} name={p.name} active={p.name === presets.current} accent={accentColor} textColor={textColor} onPick={() => pick(p.name)} />
-          ))}
-          {factory.length > 0 && user.length > 0 ? <View className="h-[1] my-1" style={{ backgroundColor: borderColor }} /> : null}
-          {user.map((p) => (
-            <MenuRow key={p.name} name={p.name} active={p.name === presets.current} accent={accentColor} textColor={textColor} onPick={() => pick(p.name)} />
-          ))}
-          {presets.presets.length === 0 ? (
-            <Text className="px-3 py-1 text-[11]" style={{ color: textColor + "88" }}>
-              No presets yet — save one.
-            </Text>
-          ) : null}
-        </View>
-      </View>,
+      <ChoiceMenu
+        anchor={rect} options={options} current={options.indexOf(presets.current)}
+        onPick={(i) => { presets.load(options[i]); setMenuOpen(false); }}
+        onClose={() => setMenuOpen(false)}
+        maxHeight={244} background={s.panel} accent={accentColor}
+        text={textColor} selectedText={s.onAccent} factoryCount={factory.length}
+      />,
     );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [menuOpen, rect, presets.presets, presets.current]);
+  }, [menuOpen, rect, presets.presets, presets.current, presets.load, accentColor, textColor, s]);
 
   const arrow = (glyph: string, onClick: () => void) => (
     <View
-      className="w-[22] items-center justify-center cursor-pointer rounded-[4] hover:bg-white/10"
-      onClick={onClick}
+      className={presets.presets.length ? "w-[28] items-center justify-center cursor-pointer hover:bg-accent/10" : "w-[28] items-center justify-center opacity-40"}
+      style={{ backgroundColor: s.panel, ...keyFace(false) }}
+      {...pressable(onClick, !presets.presets.length)}
     >
       <Text className="text-[11]" style={{ color: textColor }}>
         {glyph}
@@ -171,58 +154,53 @@ export function PresetBrowser({
   );
 
   return (
-    <View className="flex-row items-stretch rounded-[6] border overflow-hidden" style={{ borderColor, backgroundColor, height: 26 }}>
+    <View className="flex-row items-stretch border overflow-hidden" style={{ borderColor, backgroundColor, borderRadius: s.radius, height: 30 }}>
       {arrow("◀", presets.prev)}
       <View
-        className="flex-row items-center justify-center gap-1 cursor-pointer border-l border-r px-2 hover:bg-white/5"
+        className="flex-row items-center justify-center gap-1 cursor-pointer border-l border-r px-2 hover:bg-accent/10"
         style={{ width, borderColor }}
         onLayout={onLayout}
-        onClick={() => setMenuOpen((open) => !open)}
+        {...pressable(() => setMenuOpen((open) => !open))}
       >
-        <Text className="text-[12]" style={{ color: presets.current ? textColor : textColor + "77" }}>
+        <Text className="flex-1 truncate text-center text-[12]" style={{ color: textColor, opacity: presets.current ? 1 : 0.75 }}>
           {(presets.current || "— no preset —") + (presets.dirty ? " *" : "")}
         </Text>
-        <Text className="text-[8]" style={{ color: textColor + "99" }}>
+        <Text className="text-[10]" style={{ color: textColor, opacity: 0.78 }}>
           ▾
         </Text>
       </View>
       {arrow("▶", presets.next)}
       <View
-        className="items-center justify-center px-2 cursor-pointer border-l hover:bg-white/10"
-        style={{ borderColor }}
-        onClick={() => {
-          setSaveName(presets.current && !presets.presets.find((p) => p.name === presets.current)?.factory ? presets.current : "");
-          setSaveOpen(true);
-        }}
+        className="items-center justify-center px-2 cursor-pointer border-l hover:bg-accent/10"
+        style={{ borderColor, backgroundColor: s.panel, ...keyFace(false) }}
+        {...pressable(openSave)}
       >
         <Text className="text-[10] font-bold tracking-widest" style={{ color: accentColor }}>
           SAVE
         </Text>
       </View>
 
-      <Modal open={saveOpen} onClose={() => setSaveOpen(false)} title="Save preset" width={280}>
+      <Modal open={saveOpen} onClose={() => setSaveOpen(false)} title="Save preset" width={300}>
         <View className="gap-3 p-1">
           <TextInput
             value={saveName}
             placeholder="Preset name"
-            onChange={setSaveName}
-            onSubmit={(value) => {
-              if (value.trim()) presets.save(value.trim());
-              setSaveOpen(false);
-            }}
-            className="rounded-[4] border px-2 py-1 text-[12]"
-            style={{ borderColor, color: textColor, backgroundColor: "#00000055" }}
+            onChange={(value) => { setSaveName(value); setError(""); }}
+            onSubmit={submit}
+            className="border h-[36] px-2 text-[14] focus:border-accent"
+            style={{ borderColor, borderRadius: s.radius, color: textColor, backgroundColor: s.well }}
           />
+          <Text className="text-[12]" style={{ color: error || (name && problem) ? s.danger : textColor }}>
+            {error || problem || (existing ? "This will replace your saved preset." : "New user preset")}
+          </Text>
           <View className="flex-row justify-end gap-2">
             <Button label="Cancel" size="sm" variant="ghost" onClick={() => setSaveOpen(false)} />
             <Button
-              label="Save"
+              label={existing ? "Replace" : "Save"}
               size="sm"
               accentColor={accentColor}
-              onClick={() => {
-                if (saveName.trim()) presets.save(saveName.trim());
-                setSaveOpen(false);
-              }}
+              disabled={!!problem}
+              onClick={() => submit(saveName)}
             />
           </View>
         </View>

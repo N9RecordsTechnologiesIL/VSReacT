@@ -1,25 +1,14 @@
 // {{PRODUCT_NAME}} — the UI. Edit, `bun run build`, and the plugin
 // hot-reloads. Docs: https://vsreact.n9records.com/docs
 
-import { render, configureTheme, View, Text, ParamKnob } from "@vsreact/core";
+import { render, configureTheme, ThemePanel, View, Text, ParamKnob } from "@vsreact/core";
+import { {{THEME}} as preset } from "@vsreact/core/themes";
 {{#IF_POSTHOG}}
 import { posthog, useEditorSession, PostHogErrorBoundary } from "@vsreact/posthog";
 {{/IF_POSTHOG}}
 
-// One palette for the whole UI. `accent` is special: every built-in control
-// (knob arcs, slider fills, meters, keyboards) paints its value with it.
-configureTheme({
-  colors: {
-    background: "#060806",
-    panel: "#0D100C",
-    well: "#090B08",
-    line: "#242B20",
-    accent: "#C6F135",
-    text: "#EDF1E4",
-    muted: "#848D7B",
-    faint: "#5A6253",
-  },
-});
+// Swap the named import to change the whole editor. Only the selected artwork ships.
+configureTheme({ preset });
 {{#IF_POSTHOG}}
 
 posthog.init({ defaultProperties: { plugin: "{{SLUG}}" } });
@@ -31,14 +20,14 @@ function App() {
 
 {{/IF_POSTHOG}}
   return (
-    <View className="w-full h-full bg-background items-center justify-center p-5">
+    <ThemePanel className="items-center justify-center p-4">
       <View
-        className="rounded-2xl border border-line bg-panel px-8 py-6 gap-5 items-center"
-        style={{ shadowColor: "#00000088", shadowRadius: 24, shadowOffsetY: 8 }}
+        className="rounded-2xl border border-line bg-panel w-full px-5 py-5 gap-4 items-center"
+        style={{ borderRadius: preset.radius, shadowColor: "#00000038", shadowRadius: 9, shadowOffsetY: 3 }}
       >
         <View className="flex-row items-center gap-2">
           <View className="w-[8] h-[8] rounded-full bg-accent" />
-          <Text className="text-text text-[15] font-bold tracking-widest">
+          <Text className="text-text text-[16] font-bold tracking-wide truncate">
             {"{{PRODUCT_NAME}}".toUpperCase()}
           </Text>
         </View>
@@ -48,11 +37,11 @@ function App() {
           <ParamKnob paramId="pan" size={88} bipolar />
         </View>
 
-        <Text className="text-faint text-[9] tracking-widest">
-          REACT-RENDERED · APVTS-BOUND · HOT-RELOADS IN YOUR DAW
+        <Text className="text-muted text-[13] text-center">
+          Shift for fine adjustments  ·  Double-click to reset
         </Text>
       </View>
-    </View>
+    </ThemePanel>
   );
 }
 

@@ -162,12 +162,59 @@ const plate = registerImage(assets["plate.webp"]); // once, at module scope
 
       <h2 id="controls">Built-in controls</h2>
       <p>
-        Beyond the primitives, the SDK ships the classic VST controls, natively painted and
-        drag-driven. Each takes a normalized 0..1 value (or an index) plus color/size props,
-        and each has a <code>Param*</code> twin bound to a host parameter — see{' '}
+        The gallery previews each control in eight themes. Use the plain components for local
+        state or a <code>Param*</code> component to bind a control to a host parameter. See{' '}
         <Link href="/docs/parameters">Audio parameters</Link>.
       </p>
-      <table className={styles.table}>
+      <h3 id="native-themes">Native themes</h3>
+      <p>
+        Choose a preset before calling <code>render</code>. All 32 control families use
+        the same native theme, including menus, dialogs, editable fields, meters and keyboards.
+        The eight exports are <code>instrument</code>, <code>stealth</code>, <code>steel</code>,{' '}
+        <code>ember</code>, <code>standard</code>, <code>ether</code>, <code>neon</code> and{' '}
+        <code>blueprint</code>. Import only the themes you use. The first four include rendered hardware.
+      </p>
+      <Code title="Native plugin editor">{`import { configureTheme, render, ThemePanel, ParamKnob, ParamSlider } from "@vsreact/core"
+import { steel } from "@vsreact/core/themes"
+
+configureTheme({ preset: steel })
+render(
+  <ThemePanel className="flex-row items-center justify-center gap-6">
+    <ParamKnob paramId="gain" size={112} />
+    <ParamSlider paramId="pan" width={160} />
+  </ThemePanel>
+)`}</Code>
+      <p>
+        A preset resets the editor palette. Pass <code>colors</code> alongside it for custom tokens.
+        For live changes, call <code>configureTheme</code> from the selection handler and update
+        React state to render the editor again. The Showcase plugin in <code>vsreact/examples/showcase</code>
+        demonstrates all eight presets. Use an SDK build with the <code>/themes</code> export.
+      </p>
+      <h3 id="hardware-finishes">Hardware finishes</h3>
+      <p>
+        For a machined dial, lever, rocker or fader, import <code>instrument</code>,{' '}
+        <code>stealth</code>, <code>steel</code> or <code>ember</code> from{' '}
+        <code>@vsreact/core/hardware</code>. Pass it as <code>finish</code> to{' '}
+        <code>Knob</code>, <code>HardwareKnob</code>, <code>Slider</code>,{' '}
+        <code>Crossfader</code>, <code>Toggle</code> or their parameter bindings.
+        The plugin bundles the artwork and the native renderer moves the pointer, handle or switch.
+        A finish takes precedence over a knob’s <code>variant</code>.
+      </p>
+      <Code title="Hardware controls">{`import { ParamKnob, ParamToggle, ParamSlider } from "@vsreact/core"
+import { instrument, steel } from "@vsreact/core/hardware"
+
+function Panel() {
+  return <>
+    <ParamKnob paramId="gain" size={112} finish={steel} />
+    <ParamToggle paramId="bypass" size={34} finish={instrument} />
+    <ParamSlider paramId="level" vertical finish={steel} />
+  </>
+}`}</Code>
+      <p>
+        Isolate any theme in the <Link href="/components#knobs">gallery</Link> to copy the matching
+        preset setup. The hardware import above lets you change a single control independently.
+      </p>
+      <table className={`${styles.table} ${styles.controlTable}`}>
         <thead>
           <tr>
             <th>CONTROL</th>
@@ -176,7 +223,7 @@ const plate = registerImage(assets["plate.webp"]); // once, at module scope
           </tr>
         </thead>
         <tbody>
-          <tr>
+          <tr id="control-knob">
             <td>
               <code>&lt;Knob&gt;</code>
             </td>
@@ -184,14 +231,13 @@ const plate = registerImage(assets["plate.webp"]); // once, at module scope
             <td>
               Natively painted arc, vertical drag, wheel nudge, double-click reset to{' '}
               <code>defaultValue</code>; <code>bipolar</code> sweeps from 12 o’clock for
-              pan-style params. <code>variant</code> picks a face from the{' '}
-              <a href="/components#knobs">component gallery</a>: <code>arc</code>{' '}
+              pan-style params. The built-in <code>variant</code> choices include <code>arc</code>{' '}
               (default), <code>instrument</code>, <code>gauge</code>, <code>metal</code>,{' '}
               <code>steel</code>, <code>glass</code>, <code>chickenhead</code>,{' '}
               <code>neon</code>, <code>blueprint</code> — same gestures on every face.
             </td>
           </tr>
-          <tr>
+          <tr id="control-slider">
             <td>
               <code>&lt;Slider&gt;</code>
             </td>
@@ -201,14 +247,14 @@ const plate = registerImage(assets["plate.webp"]); // once, at module scope
               more, fill rises from the bottom).
             </td>
           </tr>
-          <tr>
+          <tr id="control-toggle">
             <td>
               <code>&lt;Toggle&gt;</code>
             </td>
             <td>Bypass, on/off, A/B</td>
             <td>Spring-animated thumb; click to flip.</td>
           </tr>
-          <tr>
+          <tr id="control-xypad">
             <td>
               <code>&lt;XYPad&gt;</code>
             </td>
@@ -218,25 +264,25 @@ const plate = registerImage(assets["plate.webp"]); // once, at module scope
               the top.
             </td>
           </tr>
-          <tr>
+          <tr id="control-segmented">
             <td>
               <code>&lt;Segmented&gt;</code>
             </td>
             <td>Exclusive choices</td>
             <td>A row of options — oscillator shapes, filter modes.</td>
           </tr>
-          <tr>
+          <tr id="control-select">
             <td>
               <code>&lt;Select&gt;</code>
             </td>
             <td>Long choice lists</td>
             <td>
-              A dropdown — the menu renders in the overlay layer, positioned under the
-              trigger via <code>onLayout</code>, scrolls past <code>maxMenuHeight</code>,
-              click-away closes.
+              The menu opens above or below the trigger to fit the editor. Long lists scroll
+              inside <code>maxMenuHeight</code>. Use the arrows to browse, Enter to confirm
+              and Escape to cancel.
             </td>
           </tr>
-          <tr>
+          <tr id="control-meter">
             <td>
               <code>&lt;Meter&gt;</code>
             </td>
@@ -246,14 +292,14 @@ const plate = registerImage(assets["plate.webp"]); // once, at module scope
               from C++ via <code>useNativeEvent</code>).
             </td>
           </tr>
-          <tr>
+          <tr id="control-genericeditor">
             <td>
               <code>&lt;GenericEditor&gt;</code>
             </td>
             <td>Whole plugins</td>
             <td>One knob per APVTS parameter — a complete UI in one line.</td>
           </tr>
-          <tr>
+          <tr id="control-macropad">
             <td>
               <code>&lt;MacroPad&gt;</code>
             </td>
@@ -264,7 +310,7 @@ const plate = registerImage(assets["plate.webp"]); // once, at module scope
               one drag.
             </td>
           </tr>
-          <tr>
+          <tr id="control-hardwareknob">
             <td>
               <code>&lt;HardwareKnob&gt;</code>
             </td>
@@ -274,7 +320,7 @@ const plate = registerImage(assets["plate.webp"]); // once, at module scope
               track; same DAW gestures as <code>Knob</code>.
             </td>
           </tr>
-          <tr>
+          <tr id="control-crossfader">
             <td>
               <code>&lt;Crossfader&gt;</code>
             </td>
@@ -284,7 +330,7 @@ const plate = registerImage(assets["plate.webp"]); // once, at module scope
               recenters.
             </td>
           </tr>
-          <tr>
+          <tr id="control-pulseorb">
             <td>
               <code>&lt;PulseOrb&gt;</code>
             </td>
@@ -294,7 +340,7 @@ const plate = registerImage(assets["plate.webp"]); // once, at module scope
               brighter as the level rises.
             </td>
           </tr>
-          <tr>
+          <tr id="control-numberbox">
             <td>
               <code>&lt;NumberBox&gt;</code>
             </td>
@@ -304,7 +350,7 @@ const plate = registerImage(assets["plate.webp"]); // once, at module scope
               reset; <code>ParamNumberBox</code> shows the host’s formatted text.
             </td>
           </tr>
-          <tr>
+          <tr id="control-checkbox">
             <td>
               <code>&lt;Checkbox&gt;</code> / <code>&lt;RadioGroup&gt;</code>
             </td>
@@ -314,7 +360,7 @@ const plate = registerImage(assets["plate.webp"]); // once, at module scope
               bool and choice parameters.
             </td>
           </tr>
-          <tr>
+          <tr id="control-progressbar">
             <td>
               <code>&lt;ProgressBar&gt;</code> / <code>&lt;Spinner&gt;</code>
             </td>
@@ -324,7 +370,7 @@ const plate = registerImage(assets["plate.webp"]); // once, at module scope
               sweep); indeterminate spinner painted with the native arc keys.
             </td>
           </tr>
-          <tr>
+          <tr id="control-pianokeyboard">
             <td>
               <code>&lt;PianoKeyboard&gt;</code>
             </td>
@@ -334,7 +380,7 @@ const plate = registerImage(assets["plate.webp"]); // once, at module scope
               dragging across keys; <code>heldNotes</code> paints host MIDI in.
             </td>
           </tr>
-          <tr>
+          <tr id="control-stepsequencer">
             <td>
               <code>&lt;StepSequencer&gt;</code>
             </td>
@@ -344,7 +390,7 @@ const plate = registerImage(assets["plate.webp"]); // once, at module scope
               column the host drives. Fully controlled.
             </td>
           </tr>
-          <tr>
+          <tr id="control-adsrenvelope">
             <td>
               <code>&lt;ADSREnvelope&gt;</code>
             </td>
@@ -355,7 +401,7 @@ const plate = registerImage(assets["plate.webp"]); // once, at module scope
               host parameters.
             </td>
           </tr>
-          <tr>
+          <tr id="control-pitchbend">
             <td>
               <code>&lt;PitchBend&gt;</code> / <code>&lt;ModWheel&gt;</code>
             </td>
@@ -365,7 +411,7 @@ const plate = registerImage(assets["plate.webp"]); // once, at module scope
               where you leave it; <code>Param</code> twins for both.
             </td>
           </tr>
-          <tr>
+          <tr id="control-tabs">
             <td>
               <code>&lt;Tabs&gt;</code> / <code>&lt;Disclosure&gt;</code>
             </td>
@@ -375,7 +421,7 @@ const plate = registerImage(assets["plate.webp"]); // once, at module scope
               both controlled or uncontrolled.
             </td>
           </tr>
-          <tr>
+          <tr id="control-eqcurve">
             <td>
               <code>&lt;EQCurve&gt;</code>
             </td>
@@ -385,7 +431,7 @@ const plate = registerImage(assets["plate.webp"]); // once, at module scope
               drag for freq/gain, wheel for Q. Pure math exported.
             </td>
           </tr>
-          <tr>
+          <tr id="control-ringmeter">
             <td>
               <code>&lt;RingMeter&gt;</code>
             </td>
@@ -395,7 +441,7 @@ const plate = registerImage(assets["plate.webp"]); // once, at module scope
               readout via <code>format</code>.
             </td>
           </tr>
-          <tr>
+          <tr id="control-button">
             <td>
               <code>&lt;Button&gt;</code>
             </td>
@@ -404,7 +450,7 @@ const plate = registerImage(assets["plate.webp"]); // once, at module scope
               solid / outline / ghost variants, three sizes, hover/active baked in.
             </td>
           </tr>
-          <tr>
+          <tr id="control-bars">
             <td>
               <code>&lt;Bars&gt;</code>
             </td>
@@ -413,7 +459,7 @@ const plate = registerImage(assets["plate.webp"]); // once, at module scope
               Bottom-anchored bar visualizer with a hot zone — one bar per array entry.
             </td>
           </tr>
-          <tr>
+          <tr id="control-waveform">
             <td>
               <code>&lt;Waveform&gt;</code>
             </td>
@@ -423,23 +469,22 @@ const plate = registerImage(assets["plate.webp"]); // once, at module scope
               history.
             </td>
           </tr>
-          <tr>
+          <tr id="control-tooltip">
             <td>
               <code>&lt;Tooltip&gt;</code>
             </td>
             <td>Hover help</td>
             <td>
-              Wraps any child; shows the tip below it after a hover dwell
-              (<code>delayMs</code>), via the overlay layer.
+              Wrap a control to show a hint after <code>delayMs</code>. The tip moves above the control near the bottom edge.
             </td>
           </tr>
-          <tr>
+          <tr id="control-modal">
             <td>
               <code>&lt;Modal&gt;</code>
             </td>
             <td>Dialogs</td>
             <td>
-              Centered panel over a click-away backdrop — confirms, settings, about boxes.
+              A centered panel that keeps Tab inside. Escape or a click on the backdrop calls <code>onClose</code>.
             </td>
           </tr>
         </tbody>

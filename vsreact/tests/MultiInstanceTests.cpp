@@ -119,6 +119,68 @@ public:
             }
         }
 
+        beginTest ("bitmap cache evicts cold sizes under memory pressure");
+        {
+            vsreact::BitmapCache<int> cache (12, 800);
+            const juce::Image tile (juce::Image::ARGB, 10, 10, true);
+            cache.insert (1, tile);
+            cache.insert (2, tile);
+            expect (cache.find (1).isValid());
+            cache.insert (3, tile);
+            expect (cache.find (1).isValid());
+            expect (! cache.find (2).isValid());
+            expect (cache.find (3).isValid());
+            cache.insert (4, juce::Image (juce::Image::ARGB, 20, 20, true));
+            expect (! cache.find (4).isValid());
+            expect (cache.sizeBytes() == 800);
+        }
+
+        beginTest ("a changing vector display replaces its current path and follows the new viewBox");
+        {
+            vsreact::ShadowTree tree;
+            tree.applyOpsJson (R"([
+                ["create", 1, "svg"],
+                ["setProps", 1, {"viewBox":"0 0 40 40","style":{"width":40,"height":40}}],
+                ["create", 2, "svgpath"],
+                ["setProps", 2, {"d":"M0 0 H10 V40 H0 Z","fill":"#ffffff"}],
+                ["appendChild", 1, 2], ["appendChild", 0, 1]
+            ])");
+            expect (renderTree (tree, 40, 40).getPixelAt (5, 10).getBrightness() > 0.9f);
+            tree.applyOpsJson (R"([["patchProps",2,{"d":"M20 0 H40 V40 H20 Z"}]])");
+            expect (! tree.layoutDirty);
+            const auto frame = renderTree (tree, 40, 40);
+            expect (frame.getPixelAt (5, 10).getBrightness() < 0.1f);
+            expect (frame.getPixelAt (30, 10).getBrightness() > 0.9f);
+            tree.applyOpsJson (R"([["patchProps",1,{"viewBox":"0 0 80 80"}]])");
+            expect (renderTree (tree, 40, 40).getPixelAt (15, 10).getBrightness() > 0.9f);
+        }
+
+        beginTest ("cached label reacts to paint changes, text changes and resize");
+        {
+            vsreact::ShadowTree tree;
+            tree.applyOpsJson (R"([
+                ["create", 1, "text"], ["setProps", 1, {"style":{"fontSize":16,"color":"#ff0000"}}],
+                ["create", 2, "rawtext"], ["setText", 2, "ON"],
+                ["appendChild", 1, 2], ["appendChild", 0, 1]
+            ])");
+            expect (inkCount (renderTree (tree, 100, 40)) > 0);
+            const auto current = tree.find (1)->labelLayout;
+            renderTree (tree, 100, 40);
+            expect (current != nullptr && tree.find (1)->labelLayout == current);
+            tree.applyOpsJson (R"([["patchProps",1,{"style":{"fontSize":16,"color":"#00ff00"}}]])");
+            expect (! tree.layoutDirty);
+            renderTree (tree, 100, 40);
+            expect (tree.find (1)->labelLayout != current);
+            tree.applyOpsJson (R"([["setText",2,"OFF"]])");
+            expect (tree.layoutDirty);
+            renderTree (tree, 200, 40);
+            if (const auto label = tree.find (1)->labelLayout)
+            {
+                expect (label->text == "OFF");
+                expect (label->width == 200.0f);
+            }
+        }
+
         beginTest ("paint caches live per instance and fill independently");
         {
             vsreact::ShadowTree treeA, treeB;

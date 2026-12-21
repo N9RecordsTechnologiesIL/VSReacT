@@ -1,0 +1,94 @@
+.header {
+  background: rgb(11 11 10 / 95%);
+  backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--edge);
+  position: sticky;
+  top: 0;
+  z-index: 20;
+}
+.inner {
+  max-width: 1376px;
+  margin: auto;
+  padding: 0 clamp(16px, 4vw, 54px);
+  min-height: 64px;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+.skip {
+  position: absolute;
+  left: 1rem;
+  top: -100px;
+  background: var(--porcelain);
+  color: var(--ink);
+  padding: 12px;
+  z-index: 2;
+}
+.skip:focus { top: 10px }
+.mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-family: var(--font-anton), sans-serif;
+  font-size: 22px;
+  letter-spacing: 0.02em;
+}
+
+.markAtom {
+  width: 24px;
+  height: 24px;
+  margin: 0 3px;
+}
+
+.markAtom ellipse {
+  fill: none;
+  stroke: var(--porcelain);
+  stroke-width: 5;
+}
+
+.markCore {
+  fill: var(--red);
+}
+
+
+.inner nav {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: clamp(16px, 2.5vw, 32px);
+}
+.inner nav > a {
+  display: inline-flex;
+  min-height: 42px;
+  align-items: center;
+  font-weight: 600;
+  font-size: 14px;
+  letter-spacing: .01em;
+  color: #c7c6bc;
+}
+.inner nav > a[aria-current] {
+  color: var(--porcelain);
+  box-shadow: 0 2px var(--red);
+}
+.inner nav > a:hover, .version:hover { color: #fff }
+.version {
+  font: 11px var(--font-jb), monospace;
+  color: var(--dim);
+  padding: 6px 8px;
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+}
+.git { justify-content: center; width: 36px }
+@media (max-width: 640px) {
+  .version { display: none }
+  .inner { min-height: 56px; gap: 10px; padding: 0 14px }
+  .inner nav { gap: 14px }
+  .inner nav > a { font-size: 13px }
+  .mark { font-size: 19px }
+  .markAtom { width: 20px; margin: 0 1px }
+}
+@media (max-width: 370px) {
+  .inner nav { gap: 9px }
+  .inner { padding: 0 10px }
+  .git { width: 28px }
+}

@@ -30,6 +30,7 @@ g.__vsreact_nativeCall = (name: string, argsJson: string) => {
     return JSON.stringify({ ok: true });
   }
   if (name === "preset:save") {
+    if (args.name === "Read only") return JSON.stringify({ ok: false });
     nativeState = { ...nativeState, current: args.name, dirty: false };
     return JSON.stringify({ ok: true });
   }
@@ -90,6 +91,27 @@ describe("PresetBrowser", () => {
     await new Promise((r) => setTimeout(r, 10));
 
     expect(allOps().some((op: any) => op[0] === "setText" && op[2] === "Bright *")).toBe(true);
+  });
+
+  test("save blocks blank, reserved and unsafe names, then allows correction after a failed write", async () => {
+    const wait = () => new Promise((resolve) => setTimeout(resolve, 15));
+    render(<PresetBrowser />);
+    await wait();
+    dispatch({ kind: "event", nodeId: clickableAncestor(nodeShowing("SAVE")), type: "click" });
+    await wait();
+    const input = allOps().find((op) => op[0] === "setProps" && op[2]?.listeners?.includes("submit"))?.[1];
+    expect(input).toBeDefined();
+    const submit = (value: string) => dispatch({ kind: "event", nodeId: input, type: "submit", payload: { value } });
+    for (const name of ["", "   ", "bright", "A/B", "a".repeat(65)]) submit(name);
+    expect(calls.some(([name]) => name === "preset:save")).toBe(false);
+    dispatch({ kind: "event", nodeId: input, type: "change", payload: { value: "Mine" } });
+    await wait();
+    expect(nodeShowing("Replace")).toBeDefined();
+    submit("Read only");
+    await wait();
+    expect(nodeShowing("Could not save. Check the preset folder.")).toBeDefined();
+    submit("  Fixed  ");
+    expect(calls.filter(([name]) => name === "preset:save").map(([, args]) => args.name)).toEqual(["Read only", "Fixed"]);
   });
 
   test("prev/next arrows call the native protocol", async () => {

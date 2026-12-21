@@ -1,3 +1,4 @@
+import { neon } from "@vsreact/core/themes";
 // VSReacT Compressor — the whole panel, in stock components.
 //
 // This example started life as `create-vsreact compressor` and grew from the
@@ -29,7 +30,7 @@ import {
 
 import { curvePath, dbToX, dbToY, gridLines, outputDb, type CompressorSettings } from "./compressor";
 
-configureTheme({
+configureTheme({ preset: neon,
   colors: {
     background: "#07090A",
     panel: "#0E1214",
@@ -38,8 +39,8 @@ configureTheme({
     accent: "#3FD8C8",
     hot: "#F2A93B",
     text: "#E7EEF0",
-    muted: "#7E8C90",
-    faint: "#4E595C",
+    muted: "#B6C5C9",
+    faint: "#9EAFB4",
   },
 });
 
@@ -62,13 +63,13 @@ function TransferGraph({ settings, inputDb }: GraphProps) {
   const kneeX = dbToX(settings.threshold, GRAPH);
 
   return (
-    <View className="rounded-xl border border-line bg-well p-3 gap-2">
+    <View className="rounded-xl border border-line bg-well p-3 gap-2" style={{ width: "31%" }}>
       <View className="flex-row justify-between items-center">
-        <Text className="text-muted text-[9] tracking-widest">TRANSFER</Text>
-        <Text className="text-faint text-[9] tracking-widest">OUT dB</Text>
+        <Text className="text-muted text-[11] font-bold tracking-wide">TRANSFER</Text>
+        <Text className="text-faint text-[11] font-bold tracking-wide">OUT dB</Text>
       </View>
 
-      <View className="w-[176] h-[176]">
+      <View className="flex-1">
         <Svg viewBox="0 0 100 100" className="w-full h-full">
           {/* grid */}
           {GRID.map((db) => {
@@ -119,9 +120,9 @@ function TransferGraph({ settings, inputDb }: GraphProps) {
       </View>
 
       <View className="flex-row justify-between">
-        <Text className="text-faint text-[9] tracking-widest">-60</Text>
-        <Text className="text-muted text-[9] tracking-widest">INPUT dB</Text>
-        <Text className="text-faint text-[9] tracking-widest">0</Text>
+        <Text className="text-faint text-[11] font-bold tracking-wide">-60</Text>
+        <Text className="text-muted text-[11] font-bold tracking-wide">INPUT dB</Text>
+        <Text className="text-faint text-[11] font-bold tracking-wide">0</Text>
       </View>
     </View>
   );
@@ -136,7 +137,8 @@ const meterLevel = (db: number) => Math.min(1, Math.max(0, (db + 60) / 60));
     "nothing here" is noise on a meter. */
 const readDb = (db: number) => (db <= -60 ? "–" : db.toFixed(1));
 
-function MeterColumn({ label, value, readout, reverse, color }: {
+function MeterColumn({ length, label, value, readout, reverse, color }: {
+  length: number;
   label: string;
   value: number;
   readout: string;
@@ -145,8 +147,8 @@ function MeterColumn({ label, value, readout, reverse, color }: {
 }) {
   return (
     <View className="items-center gap-2">
-      <Text className="text-faint text-[9] tracking-widest">{label}</Text>
-      <Meter value={value} length={150} thickness={16} reverse={reverse} color={color} />
+      <Text className="text-faint text-[11] font-bold tracking-wide">{label}</Text>
+      <Meter value={value} length={length} thickness={16} trackColor="#202A2E" reverse={reverse} color={color} />
       {/* Fixed-width box, not textLength: that scales the glyphs to fill the
           width, which turns a one-character "–" into a long rule. */}
       <View className="w-[46] items-center">
@@ -156,34 +158,26 @@ function MeterColumn({ label, value, readout, reverse, color }: {
   );
 }
 
-/** The last few seconds of gain reduction. `useRollingBuffer` shifts one
-    sample in per render, so the 30Hz meter feed drives it for free — four
-    seconds of history at 120 bars.
-
-    `Bars` takes a pixel width, and this sits in a flexible column, so the
-    column measures itself with `useLayoutRect` and passes the result down.
-    That's the general recipe for putting a fixed-size visualiser in a
-    layout that stretches: measure the parent, size the child. */
-function GainReductionHistory({ reductionDb }: { reductionDb: number }) {
-  const history = useRollingBuffer(Math.min(1, reductionDb / 24), 120);
+/** A four-second rolling window, including consecutive identical samples. */
+function GainReductionHistory({ sample, length }: { sample: { gr: number }; length: number }) {
+  const history = useRollingBuffer(Math.min(1, sample.gr / 24), 120, sample);
   const [rect, onLayout] = useLayoutRect();
 
   return (
     <View className="flex-1 items-center gap-2" onLayout={onLayout}>
-      <Text className="text-faint text-[9] tracking-widest">GR OVER TIME</Text>
+      <Text className="text-faint text-[11] font-bold tracking-wide">GR HISTORY</Text>
       {rect !== null && (
         <Bars
           values={history}
           width={rect.width}
-          height={150}
-          gap={1}
+          height={length}
+          gap={rect.width >= 244 ? 1 : 0}
           color="#F2A93B"
           trackColor="#12181A"
           hotFrom={1}
         />
       )}
-      {/* Matches the readout row under each meter, so the tops align. */}
-      <View className="h-[16]" />
+      <Text className="text-faint text-[11]">Last 4 s</Text>
     </View>
   );
 }
@@ -218,18 +212,20 @@ function App() {
   };
 
   const meters = useNativeValue("meters", { in: -100, gr: 0, out: -100 });
+  const [meterRow, measure] = useLayoutRect();
+  const length = Math.max(24, (meterRow?.height ?? 132) - 44);
 
   return (
-    <View className="w-full h-full bg-background p-4 gap-3">
+    <View className="w-full h-full bg-background p-3 gap-[10]">
       <View className="flex-row items-center gap-2">
         <View className="w-[8] h-[8] rounded-full bg-accent" />
-        <Text className="text-text text-[14] font-bold tracking-widest">VSREACT COMPRESSOR</Text>
+        <Text className="text-text text-[16] font-bold tracking-wide">COMPRESSOR</Text>
         <View className="flex-1" />
         {/* the strip every plugin header has — factory + user presets, dirty
             asterisk, save. State lives in vsreact::PresetManager. */}
-        <PresetBrowser width={180} />
+        <PresetBrowser width={164} />
         <View className="flex-1" />
-        <Text className="text-faint text-[9] tracking-widest">
+        <Text className="text-muted text-[12] font-bold">
           {meters.gr > 0.1 ? `-${meters.gr.toFixed(1)} dB GR` : "IDLE"}
         </Text>
       </View>
@@ -239,33 +235,31 @@ function App() {
 
         <View className="flex-1 rounded-xl border border-line bg-panel p-3 gap-2">
           <View className="flex-row justify-between items-center">
-            <Text className="text-muted text-[9] tracking-widest">LEVELS</Text>
-            <Text className="text-faint text-[9] tracking-widest">dB</Text>
+            <Text className="text-muted text-[11] font-bold tracking-wide">LEVELS</Text>
+            <Text className="text-faint text-[11] font-bold tracking-wide">dB</Text>
           </View>
 
-          <View className="flex-1 flex-row items-center gap-6">
-            <MeterColumn label="IN" value={meterLevel(meters.in)} readout={readDb(meters.in)} />
+          <View className="flex-1 flex-row items-center gap-3" onLayout={measure}>
+            <MeterColumn length={length} label="IN" value={meterLevel(meters.in)} readout={readDb(meters.in)} />
             {/* Gain reduction reads downward from the top, the way every
                 compressor's GR meter has since the 1950s. */}
             <MeterColumn
-              label="GR"
+              length={length} label="GR"
               value={Math.min(1, meters.gr / 24)}
               readout={meters.gr < 0.1 ? "–" : `-${meters.gr.toFixed(1)}`}
               reverse
               color="#F2A93B"
             />
-            <MeterColumn label="OUT" value={meterLevel(meters.out)} readout={readDb(meters.out)} />
+            <MeterColumn length={length} label="OUT" value={meterLevel(meters.out)} readout={readDb(meters.out)} />
 
-            <GainReductionHistory reductionDb={meters.gr} />
+            <GainReductionHistory sample={meters} length={length} />
           </View>
         </View>
       </View>
 
-      <View className="flex-row justify-between rounded-xl border border-line bg-panel px-4 py-3">
+      <View className="flex-row justify-between rounded-xl border border-line bg-panel px-4 py-2">
         {KNOBS.map((knob) => (
-          // The spun-stainless face from the site's component gallery — the
-          // value readout moves under the face on physical variants.
-          <ParamKnob key={knob.id} paramId={knob.id} label={knob.label} size={62} variant="steel" />
+          <ParamKnob key={knob.id} paramId={knob.id} label={knob.label} size={62} />
         ))}
       </View>
     </View>

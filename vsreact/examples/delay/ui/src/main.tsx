@@ -1,8 +1,5 @@
-// DirtyDelay, rebuilt from stock components in the hardware's own voice:
-// bronze-brown panel, cream legends, a red LED millisecond display in a
-// recessed bezel, a bypass toggle with its status LED, and four vintage
-// chicken-head knobs over printed tick scales. The film strips and the
-// seven-segment art are gone — the character stays.
+import { ember } from "@vsreact/core/themes";
+// DirtyDelay pairs Ember dials with a illuminated rocker and an LED readout.
 
 import {
   render,
@@ -19,46 +16,51 @@ import { formatDelayTime } from "./parameters";
 const CREAM = "#D8C9A6";
 const LED = "#FF3B1F";
 
-configureTheme({
+configureTheme({ preset: ember,
   colors: {
     background: "#100D0A",
     panel: "#241D16",
     well: "#15100B",
     line: "#3A2F22",
     accent: CREAM,
+    onAccent: "#211D12",
     text: CREAM,
-    muted: "#8F8266",
-    faint: "#5E543F",
+    muted: "#C7B594",
+    faint: "#B5A584",
   },
 });
 
-/** A vintage knob column: chicken-head face, endpoint legends at the stops,
+/** A vintage knob column: spun copper trim, endpoint legends at the stops,
     letterspaced cream label. */
 function DelayKnob({ id, label, left, right }: { id: string; label: string; left: string; right: string }) {
   const p = useParameter(id);
+  const value = normalizedToNatural(p.value, p);
+  const readout = id === "time" ? formatDelayTime(value) + " ms" : value.toFixed(1) + "%";
 
   return (
     <View className="items-center gap-2">
       <View className="relative">
         <Knob
-          variant="chickenhead"
           value={p.value}
-          size={104}
+          size={114}
           defaultValue={p.defaultValue}
           onChange={p.set}
           onBegin={p.begin}
           onEnd={p.end}
         />
-        <Text className="absolute text-faint text-[10]" style={{ left: -12, bottom: 4 }}>
+        <Text className="absolute text-faint text-[11]" style={{ left: -12, bottom: 4 }}>
           {left}
         </Text>
-        <Text className="absolute text-faint text-[10]" style={{ right: -12, bottom: 4 }}>
+        <Text className="absolute text-faint text-[11]" style={{ right: -12, bottom: 4 }}>
           {right}
         </Text>
       </View>
       <Text className="text-muted text-[15] font-bold" style={{ letterSpacing: 3 }}>
         {label}
       </Text>
+      <View className="w-[108] rounded border border-line bg-well items-center py-1">
+        <Text className="text-text text-[16] font-bold">{readout}</Text>
+      </View>
     </View>
   );
 }
@@ -106,9 +108,7 @@ function App() {
   const time = useParameter("time");
   const bypass = useParameter("bypass");
   const ms = normalizedToNatural(time.value, time);
-  // Same reading as the plate UI: the lever up (param high) is "engaged",
-  // and the status LED burns red while the delay is in the signal path.
-  const active = bypass.value >= 0.5;
+  const active = bypass.value < 0.5;
 
   return (
     <View className="w-full h-full bg-background items-center justify-center">
@@ -123,17 +123,17 @@ function App() {
               DirtyDelay
             </Text>
             <View className="h-[2] w-[168] bg-line" />
-            <Text className="text-faint text-[10] font-bold" style={{ letterSpacing: 4 }}>
-              GRITTY · WARM · ALIVE
+            <Text className="text-faint text-[11] font-bold" style={{ letterSpacing: 4 }}>
+              STEREO DELAY
             </Text>
           </View>
 
           <LedDisplay ms={ms} />
 
           {/* bypass: status LED over the switch */}
-          <View className="items-center gap-2">
+          <View className="w-[108] items-center gap-2">
             <Text className="text-muted text-[11] font-bold" style={{ letterSpacing: 2 }}>
-              BYPASS
+              {active ? "ACTIVE" : "BYPASSED"}
             </Text>
             <View
               className="w-[12] h-[12] rounded-full"
@@ -142,19 +142,18 @@ function App() {
                 ...(active ? { boxShadow: [{ color: LED + "99", radius: 8 }] } : {}),
               }}
             />
-            <Toggle
+            <Toggle size={26}
               on={active}
-              onColor={LED}
               onChange={(on) => {
                 bypass.begin();
-                bypass.set(on ? 1 : 0);
+                bypass.set(on ? 0 : 1);
                 bypass.end();
               }}
             />
           </View>
         </View>
 
-        <View className="flex-1 flex-row items-center justify-between px-2">
+        <View className="flex-1 flex-row items-center justify-between px-2 border-t border-line">
           <DelayKnob id="time" label="TIME" left="1 ms" right="1000" />
           <DelayKnob id="feedback" label="FEEDBACK" left="0%" right="95%" />
           <DelayKnob id="tone" label="TONE" left="DARK" right="BRIGHT" />

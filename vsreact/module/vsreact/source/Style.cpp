@@ -9,19 +9,22 @@ std::optional<juce::Colour> parseCssColor (const juce::String& text)
     if (! text.startsWithChar ('#'))
         return std::nullopt;
 
-    const auto hex = text.substring (1);
-
-    const auto byteAt = [&hex] (int index) -> juce::uint8
+    // Decode in one pass without allocating a string for every channel.
+    auto input = text.getCharPointer();
+    ++input;
+    juce::uint32 rgba = 0;
+    int digits = 0;
+    while (! input.isEmpty())
     {
-        return static_cast<juce::uint8> (hex.substring (index, index + 2).getHexValue32());
-    };
-
-    if (hex.length() == 6)
-        return juce::Colour::fromRGB (byteAt (0), byteAt (2), byteAt (4));
-
-    if (hex.length() == 8)
-        return juce::Colour::fromRGBA (byteAt (0), byteAt (2), byteAt (4), byteAt (6));
-
+        const auto digit = juce::CharacterFunctions::getHexDigitValue (input.getAndAdvance());
+        if (digit < 0 || ++digits > 8)
+            return std::nullopt;
+        rgba = (rgba << 4) | (juce::uint32) digit;
+    }
+    if (digits == 6)
+        return juce::Colour (0xff000000u | rgba);
+    if (digits == 8)
+        return juce::Colour ((rgba >> 8) | (rgba << 24));
     return std::nullopt;
 }
 
@@ -78,7 +81,8 @@ float Style::cornerRadius (int corner) const
         "borderBottomRightRadius", "borderBottomLeftRadius",
     };
 
-    const auto base = getFloat ("borderRadius", 0.0f);
+    static const juce::Identifier uniform ("borderRadius");
+    const auto base = getFloat (uniform, 0.0f);
     return getFloat (cornerKeys[corner % 4], base);
 }
 

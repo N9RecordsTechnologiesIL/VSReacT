@@ -1,0 +1,424 @@
+.scope,
+.meter,
+.progress {
+  width: min(96cqw, 272px);
+}
+.scope,
+.meterDisplay,
+.progress,
+.screen {
+  position: relative;
+  padding: 12px;
+  color: var(--ink-display);
+  background: var(--paper);
+  border-radius: var(--radius);
+  box-shadow: var(--screen-shadow);
+}
+.displayHead,
+.axis {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.displayHead {
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  margin-bottom: 10px;
+}
+.displayHead b {
+  color: var(--signal);
+  letter-spacing: 0;
+  text-transform: none;
+  font-size: 12px;
+}
+.axis {
+  margin-top: 6px;
+  font: 500 9px var(--unit);
+  color: color-mix(in srgb, var(--ink-display) 79%, transparent);
+}
+.scopeTrace {
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+.trace {
+  filter: drop-shadow(0 0 3px var(--shade));
+}
+[data-skin='std'] .trace,
+[data-skin='bp'] .trace {
+  filter: none;
+}
+.meterDisplay,
+.progress {
+  padding: 17px 12px;
+}
+.dbScale {
+  position: relative;
+  height: 12px;
+  margin-top: 6px;
+  font: 500 9px var(--unit);
+  color: color-mix(in srgb, var(--ink-display) 84%, transparent);
+}
+.dbScale span {
+  position: absolute;
+  transform: translateX(-50%);
+}
+.dbScale span:first-child {
+  left: 0;
+  transform: none;
+}
+.dbScale span:last-child {
+  right: 0;
+  transform: none;
+}
+.ladder {
+  display: flex;
+  gap: 2px;
+  height: 28px;
+}
+.ladder i {
+  flex: 1;
+  background: var(--grid);
+  border-radius: 1px;
+  --bulb: var(--signal);
+}
+.ladder i:nth-last-child(-n + 15) {
+  --bulb: #ffbf45;
+}
+.ladder i:nth-last-child(-n + 9) {
+  --bulb: #ff573c;
+}
+.ladder i[data-on='true'],
+.ladder i[data-peak='true'] {
+  background: var(--bulb);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--bulb) 35%, transparent);
+}
+[data-skin='std'] .ladder,
+[data-skin='glass'] .ladder {
+  height: 16px;
+  border-radius: 4px;
+  overflow: hidden;
+}
+[data-skin='bp'] .ladder i {
+  --bulb: var(--signal);
+}
+.vu {
+  border: 5px solid #262727;
+  border-radius: 8px;
+  position: relative;
+  background: radial-gradient(ellipse at 52% 80%, #ffedbf, #f7dda4 70%, #d6b079);
+  box-shadow:
+    0 0 0 1px #040504,
+    0 2px 1px #fff7,
+    1px 4px 8px #0006;
+}
+.vu svg {
+  display: block;
+  width: 100%;
+  font-family: var(--font-archivo), sans-serif;
+}
+.vu::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  box-shadow:
+    inset 0 4px 11px #21150788,
+    inset 0 1px 4px #0009;
+  background:
+    linear-gradient(158deg, #ffffff2e 13%, #ffffff08 44%, transparent 45%), url(/controls/grain.svg);
+  background-blend-mode: soft-light;
+  mix-blend-mode: multiply;
+  opacity: 0.45;
+}
+[data-skin='steel'] .vu {
+  background: radial-gradient(#fffefa, #e0e1da);
+  border-color: #3c4042;
+  outline: 2px solid #abadae;
+}
+[data-skin='carbon'] .vu {
+  background: radial-gradient(ellipse at 50% 110%, #fff5cb, #fcce7d 70%, #b77b40);
+  border-color: #211a15;
+}
+.needle {
+  filter: drop-shadow(2px 2px 1px #3a211288);
+}
+.ring {
+  width: min(84cqw, 158px);
+  aspect-ratio: 1;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink-display);
+  gap: 4px;
+}
+.ring svg {
+  position: absolute;
+  inset: 0;
+}
+.ring b {
+  font:
+    650 29px var(--font-archivo),
+    sans-serif;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+}
+.ring small {
+  font-size: 16px;
+  vertical-align: 18%;
+  margin-left: 2px;
+}
+.ring span {
+  text-transform: uppercase;
+  font-size: 10px;
+  letter-spacing: 0.13em;
+}
+[data-physical='true'] .ring {
+  background: var(--paper);
+  border-radius: 50%;
+  box-shadow: var(--screen-shadow);
+  width: min(82cqw, 148px);
+  --line: #fff2;
+}
+[data-physical='true'] .ring b,
+[data-skin='neon'] .ring b {
+  font-family: var(--unit);
+  color: var(--signal);
+  text-shadow: var(--glow);
+}
+.orb {
+  position: relative;
+  width: 138px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  transform: scale(var(--power));
+}
+.orb i,
+.orb b {
+  position: absolute;
+  inset: 6%;
+  border-radius: 50%;
+  border: 1px solid var(--shade);
+  opacity: var(--bloom);
+}
+.orb i:nth-child(2) {
+  inset: 13%;
+  border: 2px dotted var(--signal);
+  transform: rotate(var(--rotation));
+}
+.orb i:nth-child(3) {
+  inset: 19%;
+  border-color: var(--signal);
+}
+.orb b {
+  inset: 26%;
+  border: 0;
+  transform: rotate(calc(-1 * var(--rotation)));
+  background:
+    radial-gradient(circle at 40% 34%, #fff 2%, transparent 49%),
+    conic-gradient(var(--signal), var(--hot), var(--signal));
+  box-shadow:
+    0 0 18px var(--shade),
+    0 0 36px var(--shade),
+    inset 0 1px 6px #fff9;
+}
+[data-physical='true'] .orb {
+  background: var(--paper);
+  box-shadow: var(--screen-shadow);
+}
+[data-physical='true'] .orb b {
+  transform: none;
+  box-shadow:
+    inset 1px 3px 6px #fffe,
+    inset 0 -4px 7px #0006,
+    0 0 0 4px #090909,
+    0 0 0 6px #999,
+    0 0 35px var(--signal);
+}
+[data-skin='std'] .orb b,
+[data-skin='bp'] .orb b {
+  background: var(--accent);
+  box-shadow: none;
+}
+[data-skin='glass'] .orb i {
+  border-radius: 55% 45% 65% 35% / 35% 50% 50% 65%;
+  transform: rotate(var(--rotation));
+}
+[data-skin='glass'] .orb i:nth-child(2) {
+  border: 2px solid var(--hot);
+  transform: rotate(calc(-1 * var(--rotation)));
+}
+.progress > div:last-child {
+  height: 9px;
+  background: var(--grid);
+  border-radius: var(--curve);
+  overflow: hidden;
+}
+.progress i {
+  display: block;
+  height: 100%;
+  background: var(--spectrum);
+  border-radius: inherit;
+  box-shadow: var(--glow);
+}
+[data-physical='true'] .progress > div:last-child,
+[data-skin='neon'] .progress > div:last-child {
+  height: 16px;
+  mask-image: repeating-linear-gradient(90deg, black 0 5px, transparent 5px 7px);
+}
+.busy {
+  width: 58px;
+  height: 58px;
+  margin: auto;
+  filter: drop-shadow(0 0 4px var(--shade));
+}
+.busy svg {
+  width: 100%;
+  animation: turn 1s linear infinite;
+}
+[data-physical='true'] .busy {
+  width: 75px;
+  height: 75px;
+  border-radius: 50%;
+  background: var(--paper);
+  box-shadow: var(--screen-shadow);
+  filter: none;
+}
+[data-physical='true'] .busy circle {
+  stroke: var(--signal);
+  stroke-linecap: butt;
+  stroke-dasharray: 3 3;
+  opacity: 0.15;
+}
+[data-physical='true'] .busy circle:nth-child(2) {
+  stroke-dasharray: 3 3 3 3 3 3 3 3 3 3 3 3 3 106;
+  opacity: 1;
+  filter: drop-shadow(0 0 3px var(--shade));
+}
+[data-skin='neon'] .busy circle {
+  stroke-linecap: butt;
+  stroke-dasharray: 3 3 3 3 3 3 3 3 3 3 3 106;
+}
+@keyframes turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.screen {
+  width: min(95cqw, 278px);
+  padding: 13px 15px;
+}
+.screen .displayHead {
+  margin-bottom: 14px;
+  letter-spacing: 0.04em;
+}
+.screen b {
+  font-size: 11px;
+}
+.pad,
+.plot {
+  height: clamp(88px, 42cqw, 132px);
+  position: relative;
+  background:
+    linear-gradient(var(--grid) 1px, transparent 1px) 0 0/100% 25%,
+    linear-gradient(90deg, var(--grid) 1px, transparent 1px) 0 0/12.5% 100%;
+  box-shadow: inset -1px -1px var(--grid);
+}
+.pad {
+  height: clamp(104px, 51cqw, 150px);
+  cursor: crosshair;
+}
+.pad:before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse 50% 65% at var(--x) var(--y), var(--shade), transparent);
+}
+.pad i {
+  position: absolute;
+  background: var(--signal);
+  pointer-events: none;
+  opacity: 0.8;
+}
+.pad i:first-child {
+  left: var(--x);
+  height: 100%;
+  width: 1px;
+}
+.pad i:nth-child(2) {
+  top: var(--y);
+  width: 100%;
+  height: 1px;
+}
+.pad svg,
+.plot svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.plot svg {
+  overflow: visible;
+}
+.pad b,
+.plot > div {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+}
+.pad b {
+  left: var(--x);
+  top: var(--y);
+  width: 16px;
+  height: 16px;
+  background: var(--signal);
+  border: 3px solid var(--screen);
+  outline: 1.5px solid var(--signal);
+  box-shadow: var(--glow);
+  pointer-events: none;
+}
+[data-skin='bp'] .pad b,
+[data-skin='bp'] .plot > div:after {
+  border-radius: 0;
+}
+[data-skin='glass'] .pad b {
+  background: white;
+  outline: 3px solid #fffb;
+  box-shadow: 0 0 16px var(--hot);
+}
+.plot > div {
+  width: 26px;
+  height: 26px;
+  cursor: grab;
+  display: grid;
+  place-items: center;
+}
+.plot > div:focus-visible {
+  outline: 1.5px dashed var(--ink-display);
+  outline-offset: -3px;
+}
+.plot > div:after {
+  content: '';
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--ink-display);
+  border: 2px solid var(--screen);
+  box-shadow: 0 0 0 1px var(--signal);
+}
+.plot > div:is(:hover, :active, [data-selected='true']):after {
+  background: var(--signal);
+  box-shadow:
+    0 0 0 1px var(--signal),
+    0 0 0 5px var(--trail);
+}
+.plot > div:active {
+  cursor: grabbing;
+}
+.screen .axis {
+  margin-top: 11px;
+}

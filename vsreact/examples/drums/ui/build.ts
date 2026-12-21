@@ -2,4 +2,5 @@
 // examples — see vsreact/js/src/tools/buildExampleUi.ts.
 import { buildExampleUi } from "../../../js/src/tools/buildExampleUi";
 
-await buildExampleUi(import.meta.dir);
+// The current editor uses native controls. Leave the old reference plates on disk.
+await buildExampleUi(import.meta.dir, { skip: name => name !== "narrow.otf" });

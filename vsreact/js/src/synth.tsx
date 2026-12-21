@@ -1,11 +1,11 @@
-// Synth-surface controls — the ADSR envelope editor and the pitch/mod
-// wheels. Views only: the envelope is a filled column fill (like
-// <Waveform>) with draggable corner handles riding on top.
+// Synth controls with a vector ADSR envelope and performance wheels.
 
 import { useEffect, useRef, useState } from "react";
-import { View, Text } from "./primitives";
-import { accentColor as themeAccent } from "./theme";
-import { useSpring } from "./animation";
+import { arrowKeys, rangeNavigation, rangeKeys, sliderKeyTarget } from "./interaction";
+import type { KeyEventPayload } from "./primitives";
+import { Svg, SvgPath, View, Text } from "./primitives";
+import { ResponsePlot } from "./responsePlot";
+import { accentColor as themeAccent, skin } from "./theme";
 import { useParameter } from "./parameters";
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
@@ -20,7 +20,7 @@ export interface ADSREnvelopeProps {
   release: number;
   width?: number;
   height?: number;
-  /** Fill resolution. Default 44 columns. */
+  /** Set a column count for the stepped display. Defaults to a continuous trace. */
   columns?: number;
   disabled?: boolean;
   trackColor?: string;
@@ -63,16 +63,17 @@ export function ADSREnvelope({
   release,
   width = 220,
   height = 96,
-  columns = 44,
+  columns,
   disabled,
-  trackColor = "#141714",
-  color = themeAccent("66"),
-  handleColor = "#ECF2E8",
+  trackColor = skin().name === "classic" ? "#141714" : skin().screen,
+  color = skin().name === "classic" ? themeAccent("66") : skin().readout.slice(0, 7) + "38",
+  handleColor = skin().name === "classic" ? "#ECF2E8" : skin().readout,
   label,
   onChange,
   onBegin,
   onEnd,
 }: ADSREnvelopeProps) {
+  const t = skin();
   const start = useRef({ attack: 0, decay: 0, sustain: 0, release: 0 });
 
   const a = clamp01(attack);
@@ -81,12 +82,23 @@ export function ADSREnvelope({
   const r = clamp01(release);
 
   const segW = width * 0.27;
-  const HANDLE = 18;
+  const HANDLE = 22;
 
   const handleProps = (keys: ADSRKey[], move: (dx: number, dy: number) => void) =>
     disabled
       ? {}
       : {
+          keyFilter: arrowKeys,
+          onKeyDown: (event: KeyEventPayload) => {
+            const vertical = event.key === "ArrowUp" || event.key === "ArrowDown";
+            const key = keys.length > 1 && vertical ? "sustain" : keys[0];
+            const value = { attack: a, decay: d, sustain: s, release: r }[key];
+            const sign = key === "release" && !vertical ? -1 : 1;
+            const direction = event.key === "ArrowRight" || event.key === "ArrowUp" ? 1 : -1;
+            onBegin?.(key);
+            onChange(key, clamp01(value + sign * direction * (event.shift ? 0.001 : 0.01)));
+            onEnd?.(key);
+          },
           onDragStart: () => {
             start.current = { attack: a, decay: d, sustain: s, release: r };
             for (const key of keys) onBegin?.(key);
@@ -105,36 +117,40 @@ export function ADSREnvelope({
     >
       <View
         className="rounded-full border"
-        style={{ width: 9, height: 9, backgroundColor: handleColor, borderColor: "#00000088" }}
+        style={{ width: 10, height: 10, backgroundColor: handleColor, borderColor: t.screen, borderWidth: 1.5 }}
       />
     </View>
   );
 
+  const sustainY = 4 + (1 - s) * (height - 8);
+  const line = `M 0 ${height-4} L ${a*segW} 4 L ${(a+d)*segW} ${sustainY} H ${width-r*segW} L ${width} ${height-4}`;
   const body = (
     <View
       className={`relative rounded overflow-hidden ${disabled ? "opacity-40" : ""}`}
-      style={{ width, height, backgroundColor: trackColor }}
+      style={{ width, height, backgroundColor: trackColor, borderRadius: t.radius }}
     >
-      {/* Sampled columns, drawn edge to edge: the envelope reads as one filled
-          shape with a stepped top, not as a row of bars. */}
-      <View className="absolute inset-0 flex-row items-end px-[1]">
-        {Array.from({ length: columns }, (_, i) => {
-          const level = adsrLevelAt(((i + 0.5) / columns) * width, width, a, d, s, r);
-          return (
-            <View
-              key={i}
-              className="flex-1"
-              style={{ height: Math.max(1, level * (height - 4)), backgroundColor: color }}
-            />
-          );
-        })}
-      </View>
+      {columns === undefined ? (
+        <ResponsePlot width={width} height={height} base={height-4} line={line} color={color} />
+      ) : (
+        <View className="absolute inset-0 flex-row items-end px-[1]">
+          {Array.from({ length: columns }, (_, i) => {
+            const level = adsrLevelAt(((i + 0.5) / columns) * width, width, a, d, s, r);
+            return (
+              <View
+                key={i}
+                className="flex-1"
+                style={{ height: Math.max(1, level * (height - 4)), backgroundColor: color }}
+              />
+            );
+          })}
+        </View>
+      )}
       {dot(a * segW, 4, ["attack"], (dx) => onChange("attack", clamp01(start.current.attack + dx / segW)))}
-      {dot(a * segW + d * segW, 4 + (1 - s) * (height - 8), ["decay", "sustain"], (dx, dy) => {
+      {dot(a * segW + d * segW, sustainY, ["decay", "sustain"], (dx, dy) => {
         onChange("decay", clamp01(start.current.decay + dx / segW));
         onChange("sustain", clamp01(start.current.sustain - dy / (height - 8)));
       })}
-      {dot(width - r * segW, 4 + (1 - s) * (height - 8), ["release"], (dx) =>
+      {dot(width - r * segW, sustainY, ["release"], (dx) =>
         onChange("release", clamp01(start.current.release - dx / segW)),
       )}
     </View>
@@ -193,6 +209,9 @@ export function ParamADSREnvelope({
 
 /* ── wheels ─────────────────────────────────────────────────────────── */
 
+const ribs = Array.from({ length: 26 }, (_, i) => `M 3 ${5 + i * 4} H 31`).join(" ");
+const recesses = Array.from({ length: 26 }, (_, i) => `M 3 ${7 + i * 4} H 31`).join(" ");
+
 interface WheelSkin {
   width?: number;
   height?: number;
@@ -208,9 +227,9 @@ function WheelChrome({
   width = 34,
   height = 110,
   disabled,
-  trackColor = "#141714",
-  thumbColor = "#3A4038",
-  accentColor = themeAccent(),
+  trackColor = skin().name === "classic" ? "#141714" : skin().screen,
+  thumbColor = skin().name === "classic" ? "#3A4038" : skin().physical ? "#282828" : skin().track,
+  accentColor = skin().physical ? skin().readout : themeAccent(),
   label,
   centerMark,
   handlers,
@@ -220,24 +239,40 @@ function WheelChrome({
   centerMark?: boolean;
   handlers: Record<string, unknown>;
 }) {
-  const THUMB = 16;
-  const travel = height - 4 - THUMB;
+  const t = skin();
+  const THUMB = Math.min(16, height / 2);
+  const travel = Math.max(0, height - 4 - THUMB);
 
   const wheel = (
     <View
       className={`relative rounded-lg border overflow-hidden ${disabled ? "opacity-40" : "cursor-pointer"}`}
-      style={{ width, height, backgroundColor: trackColor, borderColor: "#00000066" }}
+      style={{ width, height, backgroundColor: trackColor, borderColor: t.line, borderRadius: t.radius }}
       {...handlers}
     >
+      {t.physical && (
+        <Svg className="absolute inset-0" viewBox="0 0 34 110">
+          <SvgPath d={ribs} fill="none" stroke="#FFFFFF32" strokeWidth={1} />
+          <SvgPath d={recesses} fill="none" stroke="#00000080" strokeWidth={2} />
+        </Svg>
+      )}
       {centerMark ? (
         <View
           className="absolute left-0 right-0 h-[1]"
-          style={{ top: height / 2, backgroundColor: "#FFFFFF2E" }}
+          style={{ top: height / 2, backgroundColor: t.grid }}
         />
       ) : null}
       <View
         className="absolute left-[2] right-[2] rounded"
-        style={{ top: 2 + (1 - clamp01(value01)) * travel, height: THUMB, backgroundColor: thumbColor }}
+        style={{
+          top: 2 + (1 - clamp01(value01)) * travel, height: THUMB, backgroundColor: thumbColor,
+          borderRadius: Math.min(3, t.radius),
+          ...(t.physical ? {
+            backgroundLayers: [{ gradientType: "linear", gradientStops: [
+              { offset: 0, color: "#FFFFFF50" }, { offset: 0.22, color: "#FFFFFF26" },
+              { offset: 0.44, color: "#FFFFFF00" }, { offset: 1, color: "#0000006B" },
+            ] }],
+          } : {}),
+        }}
       >
         <View
           className="absolute left-[2] right-[2] rounded-full"
@@ -268,8 +303,37 @@ export interface PitchBendProps extends WheelSkin {
     release (momentary — it owns its own state). */
 export function PitchBend({ onChange, springBack = true, ...skin }: PitchBendProps) {
   const [drag, setDrag] = useState<number | null>(null);
-  const sprung = useSpring(drag ?? 0, { stiffness: 320, damping: 24 });
-  const value = drag ?? (springBack ? sprung : 0);
+  const [position, setPosition] = useState(0);
+  const value = drag ?? position;
+  const lastPosition = useRef(0);
+  if (drag !== null) lastPosition.current = drag;
+
+  // Start the spring from the actual release point. Running a second
+  // hidden spring during drag wasted frames and jumped on fast releases.
+  const released = drag === null;
+  useEffect(() => {
+    if (!released || !springBack || lastPosition.current === 0) return;
+    const start = lastPosition.current;
+    const at = Date.now();
+    const id = setInterval(() => {
+      const elapsed = Date.now() - at;
+      const t = elapsed / 30;
+      const next = elapsed >= 300 ? 0 : start * (1 + t) * Math.exp(-t);
+      if (next === 0) clearInterval(id);
+      lastPosition.current = next;
+      setPosition(next);
+    }, 16);
+    return () => clearInterval(id);
+  }, [released, springBack]);
+
+  const release = () => {
+    if (!springBack) return;
+    setPosition(lastPosition.current);
+    setDrag(null);
+  };
+  useEffect(() => {
+    if (skin.disabled) release();
+  }, [skin.disabled, springBack]);
 
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
@@ -284,12 +348,19 @@ export function PitchBend({ onChange, springBack = true, ...skin }: PitchBendPro
     ? {}
     : {
         onDragStart: () => {
-          startValue.current = drag ?? 0;
+          startValue.current = value;
           setDrag(startValue.current);
         },
         onDrag: (e: { dy: number }) =>
           setDrag(Math.min(1, Math.max(-1, startValue.current - e.dy / (height / 2)))),
-        onDragEnd: () => setDrag(null),
+        onDragEnd: release,
+        keyFilter: rangeKeys + "|0",
+        onKeyDown: (e: KeyEventPayload) => {
+          const next = e.key === "0" ? 0.5 : sliderKeyTarget((value + 1) / 2, e);
+          if (next !== null) setDrag(next * 2 - 1);
+        },
+        onKeyUp: release,
+        onBlur: release,
       };
 
   return <WheelChrome value01={(value + 1) / 2} centerMark handlers={handlers} {...skin} />;
@@ -315,8 +386,13 @@ export function ModWheel({ value, onChange, onBegin, onEnd, ...skin }: ModWheelP
           startValue.current = clamp01(value);
           onBegin?.();
         },
-        onDrag: (e: { dy: number }) => onChange(clamp01(startValue.current - e.dy / (height - 20))),
+        onDrag: (e: { dy: number }) => onChange(clamp01(startValue.current - e.dy / Math.max(1, height - 20))),
         onDragEnd: () => onEnd?.(),
+        ...rangeNavigation(value, (next) => {
+          onBegin?.();
+          onChange(next);
+          onEnd?.();
+        }),
       };
 
   return <WheelChrome value01={clamp01(value)} handlers={handlers} {...skin} />;
@@ -348,26 +424,41 @@ export interface ParamPitchBendProps extends WheelSkin {
 }
 
 /** A PitchBend writing 0.5 ± bend/2 to a host parameter; release closes
-    the gesture at dead center (the visual spring is cosmetic). */
+    the gesture at dead center. Host automation updates the visual wheel. */
 export function ParamPitchBend({ paramId, ...skin }: ParamPitchBendProps) {
   const param = useParameter(paramId);
   const active = useRef(false);
+  const start = useRef(0.5);
+  const height = skin.height ?? 110;
+  const begin = () => {
+    if (active.current) return;
+    active.current = true;
+    start.current = param.value;
+    param.begin();
+  };
+  const release = () => {
+    if (!active.current) return;
+    active.current = false;
+    param.set(0.5);
+    param.end();
+  };
+  // A release over the centre still closes exactly once. Never open a
+  // gesture in response to host automation, or leave a note bent on blur.
+  useEffect(() => release, [paramId, skin.disabled]);
 
-  return (
-    <PitchBend
-      onChange={(v) => {
-        if (v === 0 && !active.current) return; // at rest (incl. mount) — nothing to write
-        if (!active.current) {
-          active.current = true;
-          param.begin();
-        }
-        param.set(0.5 + v / 2);
-        if (v === 0) {
-          active.current = false;
-          param.end();
-        }
-      }}
-      {...skin}
-    />
-  );
+  const handlers = skin.disabled ? {} : {
+    onDragStart: begin,
+    onDrag: ({ dy }: { dy: number }) => param.set(clamp01(start.current - dy / Math.max(1, height))),
+    onDragEnd: release,
+    keyFilter: rangeKeys + "|0",
+    onKeyDown: (e: KeyEventPayload) => {
+      const next = e.key === "0" ? 0.5 : sliderKeyTarget(param.value, e);
+      if (next === null) return;
+      begin();
+      param.set(next);
+    },
+    onKeyUp: release,
+    onBlur: release,
+  };
+  return <WheelChrome value01={param.value} centerMark handlers={handlers} {...skin} />;
 }

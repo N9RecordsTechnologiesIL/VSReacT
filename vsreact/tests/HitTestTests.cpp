@@ -216,6 +216,41 @@ public:
             expect (next != nullptr && next->id == 3);
         }
 
+        beginTest ("Tab skips disabled fields and hidden subtrees and stays in the top overlay");
+        {
+            vsreact::ShadowTree tree;
+            tree.applyOpsJson (R"([
+                ["create", 1, "view"], ["setProps", 1, {"listeners":["keydown"]}], ["appendChild", 0, 1],
+                ["create", 2, "textinput"], ["setProps", 2, {"disabled":true}], ["appendChild", 0, 2],
+                ["create", 3, "view"], ["setProps", 3, {"style":{"visibility":"hidden"}}], ["appendChild", 0, 3],
+                ["create", 4, "textinput"], ["appendChild", 3, 4]
+            ])");
+            expect (vsreact::nextFocusable (*tree.root(), 1, false) == tree.find (1));
+            tree.applyOpsJson (R"([
+                ["create", 5, "view"], ["setProps", 5, {"listeners":["dismiss"]}], ["appendChild", 0, 5],
+                ["create", 6, "textinput"], ["appendChild", 5, 6],
+                ["create", 7, "view"], ["setProps", 7, {"listeners":["keydown"]}], ["appendChild", 5, 7]
+            ])");
+            expect (vsreact::activeOverlay (*tree.root()) == tree.find (5));
+            expect (vsreact::nextFocusable (*tree.root(), 1, false) == tree.find (6));
+            expect (vsreact::nextFocusable (*tree.root(), 6, true) == tree.find (7));
+            expect (vsreact::nextFocusable (*tree.root(), 7, false) == tree.find (6));
+        }
+
+        beginTest ("a visible overlay blocks clicks and scrolling outside its own panel");
+        {
+            vsreact::ShadowTree tree;
+            tree.applyOpsJson (R"([
+                ["create", 1, "view"], ["setProps", 1, {"listeners":["click"],"style":{"height":160,"width":180,"overflow":"scroll"}}], ["appendChild", 0, 1],
+                ["create", 2, "view"], ["setProps", 2, {"listeners":["dismiss"],"style":{"position":"absolute","width":80,"height":60}}], ["appendChild", 0, 2],
+                ["create", 3, "view"], ["setProps", 3, {"listeners":["dismiss"],"style":{"visibility":"hidden"}}], ["appendChild", 0, 3]
+            ])");
+            tree.computeLayout (180, 160);
+            expect (vsreact::activeOverlay (*tree.root()) == tree.find (2));
+            expect (vsreact::hitTest (*tree.root(), { 130, 90 }) == nullptr);
+            expect (vsreact::hitTestScrollable (*tree.root(), { 130, 90 }) == nullptr);
+        }
+
         beginTest ("web key names");
         {
             expect (vsreact::RootView::keyName (juce::KeyPress (juce::KeyPress::upKey)) == "ArrowUp");

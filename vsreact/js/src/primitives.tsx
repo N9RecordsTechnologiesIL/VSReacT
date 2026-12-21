@@ -1,10 +1,14 @@
 import { createElement, type ReactNode } from "react";
+import { skin } from "./theme";
 import type { Style } from "./tw";
 
 export interface DragEventPayload {
   /** Delta from the drag start, in root coordinates. */
   dx: number;
   dy: number;
+  /** Relative deltas with Shift fine control. Older hosts supply only dx/dy. */
+  controlDx?: number;
+  controlDy?: number;
   /** Current pointer position in root coordinates. */
   x: number;
   y: number;
@@ -50,6 +54,13 @@ export interface CommonProps {
   /** Resets the horizontal scroll offset of an overflow-scroll container. */
   scrollLeft?: number;
   onClick?: () => void;
+  /** On a root-level overlay, limit Tab to its children and dismiss on Escape. */
+  onDismiss?: () => void;
+  /** Hide background JUCE hosts while a modal overlay is open. */
+  modal?: boolean;
+  /** Limit key handling to these | separated key names. Other keys and
+      Ctrl/Alt/Cmd shortcuts pass back to the host. */
+  keyFilter?: string;
   onDoubleClick?: () => void;
   /** Wheel over this node (controls win the wheel over scroll containers). */
   onWheel?: (e: WheelEventPayload) => void;
@@ -161,8 +172,13 @@ export interface TextInputProps extends Omit<CommonProps, "children" | "onChange
 }
 
 export function TextInput({ onChange, onSubmit, ...rest }: TextInputProps) {
+  const s = skin();
   return createElement("vs-textinput", {
     ...rest,
+    ...(s.name === "classic" ? {} : {
+      className: "bg-well text-text border border-line focus:border-accent text-[13] " + (rest.className ?? ""),
+      style: { borderRadius: s.radius, ...rest.style },
+    }),
     onChange: onChange ? (payload: any) => onChange(String(payload?.value ?? "")) : undefined,
     onSubmit: onSubmit ? (payload: any) => onSubmit(String(payload?.value ?? "")) : undefined,
   });

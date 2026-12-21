@@ -1,4 +1,4 @@
-import { resolveColor, setThemeColors, type ThemeColors } from "./theme";
+import { selectPreset, type ThemePreset, resolveColor, setThemeColors, type ThemeColors } from "./theme";
 
 export type StyleValue =
   | string
@@ -15,7 +15,9 @@ export interface ResolvedClasses {
   focusStyle?: Style;
 }
 
-export function configureTheme(theme: { colors?: ThemeColors }): void {
+/** Set the editor theme before render. Color overrides are applied after the preset. */
+export function configureTheme(theme: { preset?: ThemePreset; colors?: ThemeColors }): void {
+  if (theme.preset) selectPreset(theme.preset);
   if (theme.colors) setThemeColors(theme.colors);
   cache.clear();
 }
@@ -466,6 +468,8 @@ export function tw(classes: string): ResolvedClasses {
     result[bucket] = Object.assign(result[bucket] ?? {}, resolved);
   }
 
+  // Bound application-generated classes (e.g. a live value in an arbitrary utility).
+  if (cache.size >= 1024) cache.clear();
   cache.set(classes, result);
   return result;
 }

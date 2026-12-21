@@ -35,7 +35,7 @@ namespace
 
     /** CSS conic-gradient rendered to an image, cached by size + spec —
         knob sheens repaint every frame, the raster shouldn't. */
-    const juce::Image& conicImage (int width, int height, float startDeg,
+    juce::Image conicImage (RenderResources* resources, int width, int height, float startDeg,
                                    const std::vector<std::pair<float, juce::Colour>>& stops)
     {
         juce::String key;
@@ -44,15 +44,9 @@ namespace
         for (const auto& [offset, colour] : stops)
             key << ":" << juce::String (offset, 3) << colour.toString();
 
-        static std::map<juce::String, juce::Image> cache;
-
-        if (const auto found = cache.find (key); found != cache.end())
-            return found->second;
-
-        // Evict one entry rather than the whole map: clearing would re-raster
-        // every hot sheen on the next frame.
-        if (cache.size() > 24)
-            cache.erase (cache.begin());
+        if (resources != nullptr)
+            if (auto hit = resources->conics.find (key); hit.isValid())
+                return hit;
 
         juce::Image image (juce::Image::ARGB, juce::jmax (1, width), juce::jmax (1, height), true);
         juce::Image::BitmapData pixels (image, juce::Image::BitmapData::writeOnly);
@@ -72,7 +66,9 @@ namespace
             }
         }
 
-        return cache.emplace (key, std::move (image)).first->second;
+        if (resources != nullptr)
+            resources->conics.insert (key, image);
+        return image;
     }
 
     /** Renders a box shadow (outer: blurred silhouette clipped to outside the
@@ -147,29 +143,24 @@ namespace
         auto& cache = node.res->shadows;
         auto found = cache.find (key);
 
-        if (found == cache.end())
+        if (! found.isValid())
         {
-            // At capacity, evict one entry rather than the whole map.
-            if (cache.size() > 256)
-                cache.erase (cache.begin());
-
             // Only a miss pays for the origin translation and the blur.
             auto local = path;
             local.applyTransform (juce::AffineTransform::translation ((float) -area.getX(),
                                                                       (float) -area.getY()));
 
-            juce::Image rendered (juce::Image::ARGB, area.getWidth(), area.getHeight(), true);
-            juce::Graphics ig (rendered);
-            renderInto (ig, local, rendered.getBounds());
-
-            found = cache.emplace (key, std::move (rendered)).first;
+            found = juce::Image (juce::Image::ARGB, area.getWidth(), area.getHeight(), true);
+            juce::Graphics ig (found);
+            renderInto (ig, local, found.getBounds());
+            cache.insert (key, found);
         }
 
-        g.drawImageAt (found->second, area.getX(), area.getY());
+        g.drawImageAt (found, area.getX(), area.getY());
     }
 
     void fillGradient (juce::Graphics& g, const juce::Path& path,
-                       juce::Rectangle<float> frame, const Style::Gradient& gradient)
+                       juce::Rectangle<float> frame, const Style::Gradient& gradient, RenderResources* resources)
     {
         juce::Graphics::ScopedSaveState save (g);
         g.reduceClipRegion (path);
@@ -177,7 +168,7 @@ namespace
         if (gradient.type == Style::Gradient::Type::conic)
         {
             g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
-            g.drawImage (conicImage (juce::roundToInt (frame.getWidth()),
+            g.drawImage (conicImage (resources, juce::roundToInt (frame.getWidth()),
                                      juce::roundToInt (frame.getHeight()),
                                      gradient.angle, gradient.stops),
                          frame, juce::RectanglePlacement::stretchToFit);
@@ -333,7 +324,8 @@ void Painter::paintNode (juce::Graphics& g, const Node& node, bool skipOwnBlur)
     if (node.type == "rawtext" || node.type == "svgpath")
         return;   // painted by their text / svg parent
 
-    const auto style = node.effectiveStyle();
+    Style scratch;
+    const auto& style = node.effectiveStyle (scratch);
     const auto alpha = juce::jlimit (0.0f, 1.0f, style.opacity());
 
     if (alpha <= 0.0f || node.frame.isEmpty())
@@ -369,11 +361,10 @@ void Painter::paintNode (juce::Graphics& g, const Node& node, bool skipOwnBlur)
     // replaces the rounded rect as the node's shape.
     juce::Path path;
 
-    // Cheap geometry key for the shadow cache: what BUILT the path (size +
-    // radii, or the polygon array's identity), never the path serialized —
-    // Path::toString per node per frame measured ~0.5ms and erased the win.
-    // Position is deliberately absent so identical shapes share one entry.
+    // Only shadowed nodes need a key. Omit position to share across caps.
     juce::String shadowShapeKey;
+    const bool castsShadow = style.has ("shadowColor") || style.has ("insetShadowColor")
+                          || style.has ("boxShadow");
 
     if (const auto* polygon = style.values.getVarPointer ("clipPolygon");
         polygon != nullptr && polygon->isArray() && polygon->getArray()->size() >= 6)
@@ -393,22 +384,25 @@ void Painter::paintNode (juce::Graphics& g, const Node& node, bool skipOwnBlur)
 
         path.closeSubPath();
 
-        shadowShapeKey << "p" << juce::String ((juce::int64) (juce::pointer_sized_int) polygon->getArray())
-                       << "," << juce::String (node.frame.getWidth(), 2)
-                       << "x" << juce::String (node.frame.getHeight(), 2);
+        if (castsShadow)
+        {
+            shadowShapeKey << "p" << juce::String (node.frame.getWidth(), 2)
+                           << "x" << juce::String (node.frame.getHeight(), 2);
+            for (const auto& point : points)
+                shadowShapeKey << "," << point.toString();
+        }
     }
     else
     {
-        path = roundedRectPath (node.frame,
-                                style.cornerRadius (0), style.cornerRadius (1),
-                                style.cornerRadius (2), style.cornerRadius (3));
+        const auto tl = style.cornerRadius (0), tr = style.cornerRadius (1);
+        const auto br = style.cornerRadius (2), bl = style.cornerRadius (3);
+        path = roundedRectPath (node.frame, tl, tr, br, bl);
 
-        shadowShapeKey << "r" << juce::String (node.frame.getWidth(), 2)
-                       << "x" << juce::String (node.frame.getHeight(), 2)
-                       << "," << juce::String (style.cornerRadius (0), 2)
-                       << "," << juce::String (style.cornerRadius (1), 2)
-                       << "," << juce::String (style.cornerRadius (2), 2)
-                       << "," << juce::String (style.cornerRadius (3), 2);
+        if (castsShadow)
+            shadowShapeKey << "r" << juce::String (node.frame.getWidth(), 2)
+                           << "x" << juce::String (node.frame.getHeight(), 2)
+                           << "," << juce::String (tl, 2) << "," << juce::String (tr, 2)
+                           << "," << juce::String (br, 2) << "," << juce::String (bl, 2);
     }
 
     // Both flavours render through drawCachedShadow: outer is clipped to
@@ -518,12 +512,12 @@ void Painter::paintNode (juce::Graphics& g, const Node& node, bool skipOwnBlur)
                     if (cache.size() > 256)
                         cache.erase (cache.begin());
 
-                    found = cache.emplace (key, *parsed).first;
+                    found = cache.emplace (key, RenderResources::ParsedGradient { *stops, *parsed }).first;
                 }
             }
 
             if (found != cache.end())
-                gradient = &found->second;
+                gradient = &found->second.value;
         }
         else if (const auto parsed = style.gradient()) // gradientFrom/Via/To shorthands
         {
@@ -539,7 +533,7 @@ void Painter::paintNode (juce::Graphics& g, const Node& node, bool skipOwnBlur)
 
     if (gradient != nullptr)
     {
-        fillGradient (g, path, node.frame, *gradient);
+        fillGradient (g, path, node.frame, *gradient, node.res);
     }
     else if (const auto background = style.getColour ("backgroundColor"))
     {
@@ -559,7 +553,7 @@ void Painter::paintNode (juce::Graphics& g, const Node& node, bool skipOwnBlur)
         const auto paintLayer = [&] (const RenderResources::BackgroundLayer& layer)
         {
             if (layer.gradient)
-                fillGradient (g, path, node.frame, *layer.gradient);
+                fillGradient (g, path, node.frame, *layer.gradient, node.res);
             else if (layer.colour)
             {
                 g.setColour (*layer.colour);
@@ -590,10 +584,10 @@ void Painter::paintNode (juce::Graphics& g, const Node& node, bool skipOwnBlur)
                 for (const auto& layer : *layers->getArray())
                     parsed.push_back (parseLayer (layer));
 
-                found = cache.emplace (layers->getArray(), std::move (parsed)).first;
+                found = cache.emplace (layers->getArray(), RenderResources::ParsedLayers { *layers, std::move (parsed) }).first;
             }
 
-            for (const auto& layer : found->second)
+            for (const auto& layer : found->second.values)
                 paintLayer (layer);
         }
         else
@@ -731,7 +725,7 @@ void Painter::paintNode (juce::Graphics& g, const Node& node, bool skipOwnBlur)
     if (node.type == "text")
         paintText (g, node, style);
     else if (node.type == "image")
-        paintImage (g, node);
+        paintImage (g, node, style);
     else if (node.type == "svg")
         paintSvg (g, node);
     else if (node.type == "canvas")
@@ -756,6 +750,19 @@ void Painter::paintNode (juce::Graphics& g, const Node& node, bool skipOwnBlur)
     {
         for (const auto* child : ordered)
             paintNode (g, *child);
+    }
+
+    // Draw after the children so even opaque knob faces and white keys
+    // have a visible keyboard indicator. Never change the Yoga box on focus.
+    if (node.focused && node.focusVisible && node.frame.getWidth() > 4 && node.frame.getHeight() > 4)
+    {
+        const auto ring = node.frame.reduced (2.0f);
+        const auto radius = juce::jmin (style.getFloat ("borderRadius", 4.0f),
+                                       ring.getWidth() * 0.5f, ring.getHeight() * 0.5f);
+        g.setColour (juce::Colour (0xe0000000));
+        g.drawRoundedRectangle (ring, radius, 3.5f);
+        g.setColour (juce::Colours::white);
+        g.drawRoundedRectangle (ring, radius, 1.5f);
     }
 
     // Scrollbar thumbs.
@@ -942,21 +949,31 @@ void Painter::paintText (juce::Graphics& g, const Node& node, const Style& style
         return;
     }
 
-    juce::AttributedString attributed;
-    attributed.setText (text);
-    attributed.setFont (font);
-    attributed.setColour (colour);
-    attributed.setJustification (style.textAlign());
-
-    // CSS line-height (px): extra spacing beyond the font's natural height.
+    // Shaping static labels on every meter tick costs more than drawing
+    // them. Keep only the current run, released when its node goes away.
     const auto lineHeight = style.getFloat ("lineHeight", 0.0f);
+    const auto align = style.textAlign();
+    auto& label = node.labelLayout;
 
-    if (lineHeight > 0.0f)
-        attributed.setLineSpacing (juce::jmax (0.0f, lineHeight - font.getHeight()));
+    if (! label || label->text != text || label->font != font || label->colour != colour
+        || label->alignment != align.getFlags() || label->width != node.frame.getWidth()
+        || label->lineHeight != lineHeight)
+    {
+        juce::AttributedString attributed;
+        attributed.setText (text);
+        attributed.setFont (font);
+        attributed.setColour (colour);
+        attributed.setJustification (align);
 
-    juce::TextLayout layout;
-    layout.createLayout (attributed, node.frame.getWidth());
+        if (lineHeight > 0.0f)
+            attributed.setLineSpacing (juce::jmax (0.0f, lineHeight - font.getHeight()));
 
+        label = std::make_shared<Node::LabelLayout> (text, font, colour, align.getFlags(),
+                                                      node.frame.getWidth(), lineHeight);
+        label->layout.createLayout (attributed, label->width);
+    }
+
+    const auto& layout = label->layout;
     const auto y = node.frame.getY()
                  + juce::jmax (0.0f, (node.frame.getHeight() - layout.getHeight()) * 0.5f);
 
@@ -1014,7 +1031,8 @@ void Painter::paintText (juce::Graphics& g, const Node& node, const Style& style
 
 void Painter::paintSvg (juce::Graphics& g, const Node& node)
 {
-    const auto tokens = juce::StringArray::fromTokens (node.props["viewBox"].toString(), " ,", {});
+    const auto viewBox = node.props["viewBox"].toString();
+    const auto tokens = juce::StringArray::fromTokens (viewBox, " ,", {});
 
     if (tokens.size() != 4 || node.frame.isEmpty())
         return;
@@ -1033,9 +1051,6 @@ void Painter::paintSvg (juce::Graphics& g, const Node& node)
                                .scaled (scaleX, scaleY)
                                .translated (node.frame.getX(), node.frame.getY());
 
-    // Path data parses once per unique `d`, like the conic raster cache.
-    static std::map<juce::String, juce::Path> parsed;
-
     for (const auto* child : node.children)
     {
         if (child->type != "svgpath")
@@ -1046,33 +1061,36 @@ void Painter::paintSvg (juce::Graphics& g, const Node& node)
         if (d.isEmpty())
             continue;
 
-        auto found = parsed.find (d);
-
-        if (found == parsed.end())
+        auto& geometry = child->svgGeometry;
+        if (! geometry || geometry->data != d || geometry->frame != node.frame || geometry->viewBox != viewBox)
         {
-            if (parsed.size() > 256)
-                parsed.clear();
-
-            found = parsed.emplace (d, juce::Drawable::parseSVGPath (d)).first;
+            geometry = std::make_shared<Node::SvgGeometry>();
+            geometry->data = d;
+            geometry->viewBox = viewBox;
+            geometry->frame = node.frame;
+            geometry->path = juce::Drawable::parseSVGPath (d);
+            geometry->path.applyTransform (transform);
         }
 
-        auto path = found->second;
-
-        if (child->props["fillRule"].toString() == "evenodd")
-            path.setUsingNonZeroWinding (false);
-
-        path.applyTransform (transform);
+        auto& path = geometry->path;
+        path.setUsingNonZeroWinding (child->props["fillRule"].toString() != "evenodd");
 
         // SVG defaults: fill black unless told otherwise; "none" skips.
-        const auto fillName = child->props["fill"].toString();
-
-        if (fillName != "none")
+        const auto& fill = child->props["fill"];
+        if (fill.isObject())
         {
-            g.setColour (parseCssColor (fillName).value_or (juce::Colours::black));
+            if (const auto gradient = Style::fromVar (fill).gradient())
+                fillGradient (g, path, node.frame, *gradient, node.res);
+        }
+        else if (const auto colour = fill.toString(); colour != "none")
+        {
+            g.setColour (parseCssColor (colour).value_or (juce::Colours::black));
             g.fillPath (path);
         }
 
-        if (const auto stroke = parseCssColor (child->props["stroke"].toString()))
+        const auto& paint = child->props["stroke"];
+        const auto stroke = parseCssColor (paint.toString());
+        if (stroke || paint.isObject())
         {
             const auto strokeWidth = child->props.hasProperty ("strokeWidth")
                                    ? (float) (double) child->props["strokeWidth"]
@@ -1090,7 +1108,11 @@ void Painter::paintSvg (juce::Graphics& g, const Node& node)
                 : capName == "square" ? juce::PathStrokeType::square
                                       : juce::PathStrokeType::butt);
 
-            g.setColour (*stroke);
+            const auto gradient = paint.isObject() ? Style::fromVar (paint).gradient() : std::nullopt;
+            if (stroke)
+                g.setColour (*stroke);
+            else if (! gradient)
+                continue;
 
             const auto dashTokens = juce::StringArray::fromTokens (
                 child->props["strokeDash"].toString(), " ,", {});
@@ -1105,7 +1127,16 @@ void Painter::paintSvg (juce::Graphics& g, const Node& node)
                 juce::Path dashed;
                 strokeType.createDashedStroke (dashed, path,
                                                lengths.getRawDataPointer(), lengths.size());
-                g.fillPath (dashed);
+                if (gradient)
+                    fillGradient (g, dashed, node.frame, *gradient, node.res);
+                else
+                    g.fillPath (dashed);
+            }
+            else if (gradient)
+            {
+                juce::Path outline;
+                strokeType.createStrokedPath (outline, path);
+                fillGradient (g, outline, node.frame, *gradient, node.res);
             }
             else
             {
@@ -1137,7 +1168,7 @@ juce::Image Painter::decodeDataUriImage (const juce::String& source)
     return image;
 }
 
-void Painter::paintImage (juce::Graphics& g, const Node& node)
+void Painter::paintImage (juce::Graphics& g, const Node& node, const Style& style)
 {
     const auto* sourceVar = node.props.getDynamicObject() != nullptr
                               ? node.props.getDynamicObject()->getProperties().getVarPointer ("src")
@@ -1155,6 +1186,7 @@ void Painter::paintImage (juce::Graphics& g, const Node& node)
     {
         if (node.res != nullptr)
             image = node.res->images.find (source);
+        node.decodedSrcHash = source.hashCode64();
     }
     // Raw data URI or file path: memoised on the node, keyed by the string's
     // character-data address — O(1) per paint. Hashing a multi-megabyte URI
@@ -1171,6 +1203,7 @@ void Painter::paintImage (juce::Graphics& g, const Node& node)
         // showing the same asset — the hash is now computed once per prop
         // change instead of once per paint.
         const auto hash = (source.startsWith ("data:") ? source : "file:" + source).hashCode64();
+        node.decodedSrcHash = hash;
         image = juce::ImageCache::getFromHashCode (hash);
 
         if (! image.isValid())
@@ -1189,7 +1222,6 @@ void Painter::paintImage (juce::Graphics& g, const Node& node)
         return;
 
     // objectFit: "contain" (legacy default), "cover", "fill".
-    const auto style = node.effectiveStyle();
     const auto fit = style.getString ("objectFit");
 
     auto placement = juce::RectanglePlacement (juce::RectanglePlacement::centred);
@@ -1242,34 +1274,14 @@ void Painter::paintImage (juce::Graphics& g, const Node& node)
             // between frames — measurably worse than no cache at all.
             auto& scaledCache = node.res->scaledImages;
 
-            // Key on the decoded image's pixel-data identity, not the src
-            // string: `source` may be a multi-megabyte base64 data URI, and
-            // hashing it per image node per frame costs far more than the
-            // rescale this is meant to avoid. The decoded image is itself
-            // cached, so the pointer is stable across frames.
-            // Bound to a raw pointer rather than calling .get(): getPixelData()
-            // returns ImagePixelData* on JUCE 8.0.4 and a ReferenceCountedObjectPtr
-            // on 8.0.14, and this conversion compiles against both.
-            const juce::ImagePixelData* pixels = image.getPixelData();
-            const auto srcId = (juce::int64) (juce::pointer_sized_int) pixels;
-            const auto scaledHash = (srcId * 31 + target.getWidth()) * 8191 + target.getHeight();
-
-            auto found = scaledCache.find (scaledHash);
-
-            if (found == scaledCache.end())
+            const RenderResources::ScaleKey key { node.decodedSrcHash, target.getWidth(), target.getHeight() };
+            auto scaled = scaledCache.find (key);
+            if (! scaled.isValid())
             {
-                // At capacity, evict one entry rather than the whole map:
-                // clearing would re-rescale every hot plate on the next frame.
-                if (scaledCache.size() > 64)
-                    scaledCache.erase (scaledCache.begin());
-
-                found = scaledCache.emplace (scaledHash,
-                                             image.rescaled (target.getWidth(), target.getHeight(),
-                                                             juce::Graphics::highResamplingQuality))
-                            .first;
+                scaled = image.rescaled (target.getWidth(), target.getHeight(),
+                                         juce::Graphics::highResamplingQuality);
+                scaledCache.insert (key, scaled);
             }
-
-            const auto& scaled = found->second;
 
             g.drawImageAt (scaled, target.getX(), target.getY());
             return;

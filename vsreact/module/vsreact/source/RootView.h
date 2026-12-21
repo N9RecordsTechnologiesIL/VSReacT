@@ -60,6 +60,7 @@ public:
     // Keyboard: Tab / Shift-Tab cycle focusable nodes; other keys go to the
     // focused node's onKeyDown as web-style names ("ArrowUp", "Enter", "a").
     bool keyPressed (const juce::KeyPress& key) override;
+    void focusLost (FocusChangeType) override;
 
     // Releases of keys seen by keyPressed dispatch "keyup" to the focused node.
     bool keyStateChanged (bool isKeyDown) override;
@@ -69,7 +70,8 @@ public:
     static juce::String keyName (const juce::KeyPress& key);
 
 private:
-    void focusNode (int nodeId);
+    void focusNode (int nodeId, bool keyboard = false);
+    void syncOverlayFocus();
     void clearSelection();
     void sendResizeEvent();
     void initialiseRuntime();
@@ -95,9 +97,12 @@ private:
 
     int hoveredNodeId = 0, activeNodeId = 0;
     int focusedNodeId = 0;
+    // Pairs of overlay id and the trigger to restore when it closes.
+    std::vector<std::pair<int, int>> focusHistory;
     juce::Array<juce::KeyPress> pressedKeys;
     int dragNodeId = 0;
     juce::Point<float> dragStartPosition;
+    juce::Point<float> lastDragPosition, controlDelta;
     bool dragging = false;
 
     // Active text selection (one at a time, userSelect:"text" nodes).

@@ -1,4 +1,27 @@
-/* Neutral reset only — every theme lives in its variant's CSS module. */
+:root {
+  --ink: #0b0b0a;
+  --panel: #151514;
+  --edge: #30302e;
+  --porcelain: #f2f1ea;
+  --dim: #b6b5ac;
+  --red: #ff4141;
+  background: var(--ink);
+  color: var(--porcelain);
+  scroll-padding-top: 78px;
+}
+
+::selection { background: #853338; color: white }
+input, select { font: inherit }
+button:disabled { cursor: default }
+button, select, a { touch-action: manipulation }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
 
 * {
   box-sizing: border-box;
@@ -8,7 +31,7 @@
 
 body {
   -webkit-font-smoothing: antialiased;
-  font-family: system-ui, sans-serif;
+  font-family: var(--font-archivo), system-ui, sans-serif;
 }
 
 a {
@@ -25,7 +48,7 @@ button {
 }
 
 :focus-visible {
-  outline: 2px solid currentColor;
+  outline: 2px solid #ff7575;
   outline-offset: 3px;
 }
 
@@ -34,3 +57,18 @@ button {
     scroll-behavior: smooth;
   }
 }
+
+.copyButton {
+  flex: none;
+  margin-left: auto;
+  border: 1px solid #41413d;
+  font: 500 12px var(--font-jb), monospace;
+  padding: 6px 10px;
+  border-radius: 5px;
+  color: var(--porcelain);
+  background: #1c1c1a;
+}
+.copyButton:hover { border-color: #85847c; background: #292926 }
+.copyButton:active { transform: translateY(1px) }
+
+html:has(dialog[open]) { overflow: hidden }

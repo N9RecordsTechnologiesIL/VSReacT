@@ -20,7 +20,7 @@ bool isInteractive (const Node& node)
 
 bool isFocusable (const Node& node)
 {
-    if (node.type == "native" || node.type == "rawtext")
+    if (node.type == "native" || node.type == "rawtext" || (bool) node.props["disabled"])
         return false;
 
     // Text inputs join the Tab order like web <input>s — the hosted
@@ -41,7 +41,9 @@ std::vector<Node*> paintOrdered (const std::vector<Node*>& children)
 
     const auto zIndexOf = [] (const Node* node)
     {
-        return node->effectiveStyle().getFloat ("zIndex", 0.0f);
+        static const juce::Identifier key ("zIndex");
+        Style scratch;
+        return node->effectiveStyle (scratch).getFloat (key, 0.0f);
     };
 
     const bool anyZ = std::any_of (ordered.begin(), ordered.end(),
@@ -63,7 +65,8 @@ namespace
 
         // Transformed nodes paint elsewhere — bring the point back into the
         // node's own (untransformed) space so hits land where pixels are.
-        const auto style = node.effectiveStyle();
+        Style scratch;
+        const auto& style = node.effectiveStyle (scratch);
 
         // CSS pointer-events: none — the node AND its children are
         // transparent to input. Invisible nodes don't take input either.
@@ -102,14 +105,23 @@ namespace
         if (node.type == "rawtext")
             return nullptr;
 
+        Style scratch;
+        const auto& style = node.effectiveStyle (scratch);
+        if (style.getString ("pointerEvents") == "none" || style.getString ("visibility") == "hidden")
+            return nullptr;
+
+        if (style.hasTransform())
+            position = position.transformedBy (style.transformFor (node.frame).inverted());
+
         const bool contains = node.frame.contains (position);
 
-        if ((node.style.overflowHidden() || node.isScrollable()) && ! contains)
+        if ((style.overflowHidden() || node.isScrollable()) && ! contains)
             return nullptr;
 
         const auto childPosition = position.translated (node.scrollX, node.scrollY);
 
-        for (auto it = node.children.rbegin(); it != node.children.rend(); ++it)
+        const auto ordered = paintOrdered (node.children);
+        for (auto it = ordered.rbegin(); it != ordered.rend(); ++it)
             if (auto* found = scrollableNodeAt (**it, childPosition))
                 return found;
 
@@ -118,6 +130,9 @@ namespace
 
     void collectFocusables (Node& node, std::vector<Node*>& out)
     {
+        if (node.style.getString ("visibility") == "hidden" || node.style.getString ("display") == "none")
+            return;
+
         if (isFocusable (node))
             out.push_back (&node);
 
@@ -126,8 +141,30 @@ namespace
     }
 }
 
+Node* activeOverlay (Node& root)
+{
+    // OverlayLayer emits direct children in stacking order.
+    for (auto it = root.children.rbegin(); it != root.children.rend(); ++it)
+        if ((*it)->listeners.contains ("dismiss") && (*it)->style.getString ("visibility") != "hidden"
+            && (*it)->style.getString ("display") != "none")
+            return *it;
+
+    return nullptr;
+}
+
+bool isWithin (const Node& node, const Node& ancestor)
+{
+    for (auto* n = &node; n != nullptr; n = n->parent)
+        if (n == &ancestor)
+            return true;
+    return false;
+}
+
 Node* hitTest (Node& root, juce::Point<float> position)
 {
+    if (auto* overlay = activeOverlay (root))
+        return hitTestNode (*overlay, position);
+
     const auto ordered = paintOrdered (root.children);
 
     for (auto it = ordered.rbegin(); it != ordered.rend(); ++it)
@@ -139,7 +176,11 @@ Node* hitTest (Node& root, juce::Point<float> position)
 
 Node* hitTestScrollable (Node& root, juce::Point<float> position)
 {
-    for (auto it = root.children.rbegin(); it != root.children.rend(); ++it)
+    if (auto* overlay = activeOverlay (root))
+        return scrollableNodeAt (*overlay, position);
+
+    const auto ordered = paintOrdered (root.children);
+    for (auto it = ordered.rbegin(); it != ordered.rend(); ++it)
         if (auto* found = scrollableNodeAt (**it, position))
             return found;
 
@@ -149,7 +190,8 @@ Node* hitTestScrollable (Node& root, juce::Point<float> position)
 Node* nextFocusable (Node& root, int currentId, bool backwards)
 {
     std::vector<Node*> focusables;
-    collectFocusables (root, focusables);
+    auto* overlay = activeOverlay (root);
+    collectFocusables (overlay != nullptr ? *overlay : root, focusables);
 
     if (focusables.empty())
         return nullptr;

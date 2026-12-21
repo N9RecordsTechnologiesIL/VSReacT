@@ -53,9 +53,17 @@ interface DispatchMessage {
   payload?: unknown;
 }
 
-(globalThis as Record<string, any>).__vsreact_dispatch = (json: string) => {
-  const msg = JSON.parse(json) as DispatchMessage;
+// A native message can update several hooks (e.g. linked gain controls).
+// Finish all listeners before reconciling so they paint one coherent frame.
+type EventBatch = (deliver: (message: DispatchMessage) => void, message: DispatchMessage) => void;
+let batch: EventBatch = (deliver, message) => deliver(message);
+export function setEventBatcher(fn: EventBatch): void {
+  batch = fn;
+}
 
+(globalThis as Record<string, any>).__vsreact_dispatch = (json: string) => batch(dispatch, JSON.parse(json));
+
+function dispatch(msg: DispatchMessage) {
   if (msg.kind === "timer" && msg.id !== undefined) {
     fireTimer(msg.id);
   } else if (msg.kind === "event" && msg.nodeId !== undefined && msg.type) {
@@ -63,4 +71,4 @@ interface DispatchMessage {
   } else if (msg.kind === "native" && msg.name) {
     nativeListeners.get(msg.name)?.forEach((cb) => cb(msg.payload));
   }
-};
+}

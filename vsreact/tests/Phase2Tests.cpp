@@ -326,15 +326,17 @@ public:
             options.apiKey = "phc_test";
             options.host = "https://eu.i.posthog.com";
 
-            vsreact::PostHogBridge bridge (options);
-
             juce::StringArray urls;
             juce::var lastBody;
+            juce::WaitableEvent delivered;
+            // Destroy the worker before the state captured by its transport.
+            vsreact::PostHogBridge bridge (options);
 
             bridge.setTransport ([&] (const juce::String& url, const juce::String& body) -> bool
             {
                 urls.add (url);
                 lastBody = juce::JSON::parse (body);
+                delivered.signal();
                 return true;
             });
 
@@ -355,14 +357,27 @@ public:
             const auto result = bridge.handleNativeCall ("posthog:send", juce::var (args));
             expect (result.has_value());
 
+            // The worker can take the queue before flushSynchronously() does.
+            // An empty queue alone does not mean the callback has returned.
             bridge.flushSynchronously();
-
-            expectEquals (urls.size(), 1);
-            expectEquals (urls[0], juce::String ("https://eu.i.posthog.com/batch/"));
-            expectEquals (lastBody["api_key"].toString(), juce::String ("phc_test"));
-            expectEquals (lastBody["batch"].getArray()->size(), 2);
-            expectEquals ((*lastBody["batch"].getArray())[0]["event"].toString(),
-                          juce::String ("plugin_opened"));
+            if (delivered.wait (5000))
+            {
+                expectEquals (urls.size(), 1);
+                if (! urls.isEmpty())
+                    expectEquals (urls[0], juce::String ("https://eu.i.posthog.com/batch/"));
+                expectEquals (lastBody["api_key"].toString(), juce::String ("phc_test"));
+                const auto payload = lastBody["batch"];
+                const auto* events = payload.getArray();
+                expect (events != nullptr);
+                if (events != nullptr)
+                {
+                    expectEquals (events->size(), 2);
+                    if (! events->isEmpty())
+                        expectEquals ((*events)[0]["event"].toString(), juce::String ("plugin_opened"));
+                }
+            }
+            else
+                expect (false, "Timed out waiting for the test transport");
 
             // non-posthog calls pass through
             expect (! bridge.handleNativeCall ("param:get", juce::var()).has_value());

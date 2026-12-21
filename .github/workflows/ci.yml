@@ -146,6 +146,16 @@ jobs:
           repository: juce-framework/JUCE
           ref: "8.0.4"
           path: JUCE
+      - name: Fetch and verify pluginval
+        shell: pwsh
+        run: |
+          $url = "https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_Windows.zip"
+          Invoke-WebRequest -Uri $url -OutFile pluginval.zip -MaximumRetryCount 3 -RetryIntervalSec 3
+          $expected = "C08E61CE3B96DB41636F8EC7E76F4C7E2C13EBDAC7FA1B5A1F52B4F32EC715AB"
+          if ((Get-FileHash -LiteralPath pluginval.zip -Algorithm SHA256).Hash -ne $expected) {
+            throw "Unexpected pluginval archive checksum"
+          }
+          Expand-Archive -LiteralPath pluginval.zip -DestinationPath . -Force
       - uses: oven-sh/setup-bun@v2
       - run: bun install
       # The editor loads the JS bundle from the compiled-in dev path — build
@@ -174,11 +184,6 @@ jobs:
         run: cmake -S vsreact/examples/compressor -B build-comp -DJUCE_SOURCE_DIR="${{ github.workspace }}/JUCE"
       - name: Build compressor VST3
         run: cmake --build build-comp --target CompressorExample_VST3 --config Release --parallel 4
-      - name: Fetch pluginval
-        shell: bash
-        run: |
-          curl -sL -o pluginval.zip "https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip"
-          unzip -o pluginval.zip
       - name: Validate
         shell: bash
         timeout-minutes: 20

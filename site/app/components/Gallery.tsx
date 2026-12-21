@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import Link from 'next/link'
 import { CopyButton } from '../CopyButton'
 import { SiteHeader } from '../SiteHeader'
+import { REPO } from '../variants/content'
 import styles from './components.module.css'
 
 interface Example {
@@ -150,10 +151,25 @@ export function Gallery({
       <SiteHeader section="components" />
       <main id="content">
         <header className={styles.hero}>
-          <h1>
-            Component <span>library</span>
-          </h1>
-          <p>Try {total} native controls in eight themes. Isolate a theme to copy its SDK setup.</p>
+          <div>
+            <h1>
+              Component <span>library</span>
+            </h1>
+            <p>Try {total} native controls in eight themes. Isolate a theme to copy its SDK setup.</p>
+          </div>
+          <a
+            className={styles.showcase}
+            href={`${REPO}/releases/download/v0.0.35/VSReacT-Showcase-Windows-x64.zip`}
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4" />
+            </svg>
+            <span>
+              Download Showcase
+              <small>Windows x64 · VST3 + standalone</small>
+            </span>
+          </a>
         </header>
         <div ref={toolbar} className={styles.tools}>
           <label className={styles.search}>

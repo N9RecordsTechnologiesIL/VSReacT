@@ -1,7 +1,8 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  // Static export — the site is a single client page, served by GitHub Pages.
+  // Directory indexes let GitHub Pages serve deep links with or without a slash.
   output: 'export',
+  trailingSlash: true,
   images: { unoptimized: true },
 }
 

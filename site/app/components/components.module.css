@@ -16,7 +16,37 @@
 }
 
 .hero {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 24px;
+  justify-content: space-between;
+  align-items: center;
   padding-top: clamp(20px, 3.2vh, 36px);
+}
+.showcase {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  border-radius: 7px;
+  border: 1px solid #555550;
+  background: var(--panel);
+  font-size: 15px;
+  font-weight: 650;
+}
+.showcase svg {
+  color: var(--red);
+}
+.showcase small {
+  display: block;
+  color: var(--dim);
+  margin-top: 3px;
+  font-size: 12px;
+  font-weight: 450;
+}
+.showcase:hover {
+  border-color: var(--red);
+  background: #201b19;
 }
 .hero h1 {
   font:
